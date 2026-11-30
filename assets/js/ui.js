@@ -379,6 +379,64 @@
     if (prev && prev.focus) prev.focus();
   }
 
+  /**
+   * Confirmação no visual do painel (substitui o window.confirm nativo).
+   * Abre numa camada própria, acima de modais e drawers — por isso funciona
+   * também quando a ação é pedida de dentro de outro modal (ex.: excluir item).
+   *
+   * @param {Object} o
+   * @param {string} o.title - pergunta curta ("Apagar o rascunho?")
+   * @param {string} [o.message] - detalhe/consequência (texto simples)
+   * @param {string} [o.confirmLabel='Confirmar'] - rótulo da ação
+   * @param {string} [o.cancelLabel='Cancelar']
+   * @param {boolean} [o.danger] - ação destrutiva: botão em vermelho
+   * @returns {Promise<boolean>} true se confirmou; false em Cancelar, Esc ou clique fora
+   * @example if (!(await UI.confirm({ title: 'Excluir item?', danger: true }))) return;
+   */
+  function confirmDialog(o) {
+    return new Promise((resolve) => {
+      const prev = document.activeElement;
+      const layer = document.createElement('div');
+      layer.className = 'confirm-layer';
+      layer.innerHTML = `<div class="confirm-scrim"></div>
+        <div class="confirm" role="alertdialog" aria-modal="true" aria-labelledby="cf-t"${o.message ? ' aria-describedby="cf-m"' : ''}>
+          ${o.danger ? `<span class="confirm-icon" aria-hidden="true">${icon('trash')}</span>` : ''}
+          <h2 class="h3" id="cf-t">${esc(o.title)}</h2>
+          ${o.message ? `<p class="body-sm" id="cf-m">${esc(o.message)}</p>` : ''}
+          <div class="confirm-actions">
+            <button class="btn btn-ghost" data-cf="0">${esc(o.cancelLabel || 'Cancelar')}</button>
+            <button class="btn ${o.danger ? 'btn-danger' : 'btn-primary'}" data-cf="1">${esc(o.confirmLabel || 'Confirmar')}</button>
+          </div>
+        </div>`;
+      document.body.appendChild(layer);
+      const done = (v) => {
+        document.removeEventListener('keydown', onKey, true);
+        layer.classList.remove('show');
+        setTimeout(() => layer.remove(), 160);
+        if (prev && prev.focus) prev.focus();
+        resolve(v);
+      };
+      // Captura: Esc fecha só a confirmação, sem fechar o modal/drawer de baixo
+      const onKey = (e) => {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); }
+        else if (e.key === 'Tab') { // mantém o foco dentro da caixa
+          const bs = [...layer.querySelectorAll('button')];
+          const i = bs.indexOf(document.activeElement);
+          e.preventDefault();
+          bs[(i + (e.shiftKey ? -1 : 1) + bs.length) % bs.length].focus();
+        }
+      };
+      document.addEventListener('keydown', onKey, true);
+      layer.querySelector('.confirm-scrim').addEventListener('click', () => done(false));
+      layer.querySelectorAll('[data-cf]').forEach((b) => b.addEventListener('click', () => done(b.dataset.cf === '1')));
+      requestAnimationFrame(() => {
+        layer.classList.add('show');
+        // Ação destrutiva começa com foco em Cancelar (Enter acidental não apaga nada)
+        layer.querySelector(`[data-cf="${o.danger ? 0 : 1}"]`).focus();
+      });
+    });
+  }
+
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if (document.querySelector('.modal-wrap')) closeModal();
@@ -718,7 +776,7 @@
 
   window.UI = {
     icon, toneIcon, badge, bar, moneyDisplay, pctDisplay, deltaText, select,
-    tipShow, tipHide, tipFin, openDrawer, closeDrawer, openModal, closeModal, toast,
+    tipShow, tipHide, tipFin, openDrawer, closeDrawer, openModal, closeModal, toast, confirm: confirmDialog,
     barsChart, donut, mountDonut, lineChart, mountLine, niceMax, fmtKind, seriesChart, mountSeries, SERIES_COLORS,
   };
 })();

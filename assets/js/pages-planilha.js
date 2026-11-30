@@ -641,10 +641,14 @@
           const inputs = view.querySelectorAll('#b-table tr[data-row]:last-child [data-f="category"]');
           if (inputs[0]) inputs[0].focus();
         });
-        view.querySelector('#b-copy').addEventListener('click', () => {
+        view.querySelector('#b-copy').addEventListener('click', async () => {
           const src = F.aggregate(prevQ).items;
           if (!src.length) { U.toast(`Nenhum item planejado em ${F.periodLabel(prevQ)}.`); return; }
-          if (rows.length && !window.confirm(`Adicionar ${src.length} itens de ${F.periodLabel(prevQ)} ao rascunho atual?`)) return;
+          if (rows.length && !(await U.confirm({
+            title: `Copiar ${src.length} itens do ${F.periodLabel(prevQ)}?`,
+            message: `Eles serão somados aos ${rows.length} ${rows.length === 1 ? 'item' : 'itens'} que já estão no rascunho. Nada é enviado à planilha agora.`,
+            confirmLabel: 'Copiar itens',
+          }))) return;
           src.forEach((i) => {
             const idx = F.periodMonths(prevQ).indexOf(i.month);
             const c = F.catById[i.categoryId];
@@ -656,8 +660,14 @@
           save(); renderDraft(view);
           U.toast(`${src.length} itens copiados — revise valores e remova o que não se repete.`);
         });
-        view.querySelector('#b-clear').addEventListener('click', () => {
-          if (!rows.length || !window.confirm('Apagar todo o rascunho deste trimestre?')) return;
+        view.querySelector('#b-clear').addEventListener('click', async () => {
+          if (!rows.length) return;
+          const ok = await U.confirm({
+            title: 'Limpar o rascunho?',
+            message: `Os ${rows.length} ${rows.length === 1 ? 'item' : 'itens'} do rascunho de ${F.periodLabel(q)} serão apagados deste navegador. O que já está na planilha não é afetado.`,
+            confirmLabel: 'Limpar rascunho', danger: true,
+          });
+          if (!ok) return;
           rows = []; save(); renderDraft(view);
         });
         const table = view.querySelector('#b-table');

@@ -1106,3 +1106,30 @@ a.insight:hover { background: rgba(63, 64, 65, 0.25); }
 /* Sair da análise de vários meses (no lugar da seta "próximo") */
 .pp-exit { color: var(--cyan-signal); border-color: rgba(0, 179, 221, 0.4); }
 .pp-exit:hover { background: rgba(0, 179, 221, 0.1) !important; color: var(--pure) !important; }
+
+/* ------------------------------------------------------------------ */
+/* Confirmação (UI.confirm) — substitui o window.confirm do navegador  */
+/* Camada acima de modais (80) e listas suspensas (200).               */
+/* ------------------------------------------------------------------ */
+.confirm-layer { position: fixed; inset: 0; z-index: 300; display: grid; place-items: center; padding: var(--s16); }
+.confirm-scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.6); opacity: 0; transition: opacity 0.16s ease; }
+.confirm {
+  position: relative; width: min(420px, 100%);
+  padding: var(--s24) var(--s24) var(--s20); border-radius: var(--r-card);
+  background: var(--obsidian); border: 1px solid var(--hairline-strong);
+  display: flex; flex-direction: column; gap: 10px;
+  opacity: 0; transform: translateY(6px) scale(0.98); transition: opacity 0.16s ease, transform 0.16s ease;
+}
+.confirm-layer.show .confirm-scrim { opacity: 1; }
+.confirm-layer.show .confirm { opacity: 1; transform: none; }
+.confirm .h3 { font-family: var(--font-display); font-size: 24px; line-height: 1.15; }
+.confirm .body-sm { color: var(--silver); line-height: 1.55; }
+.confirm-icon { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; margin-bottom: 6px; background: rgba(239, 100, 97, 0.12); }
+.confirm-icon svg { width: 20px; height: 20px; stroke: var(--over); fill: none; stroke-width: 1.6; }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: var(--s16); }
+.btn-danger { background: var(--over); color: var(--void); border: 1px solid var(--over); }
+.btn-danger:hover { background: #f37f7c; border-color: #f37f7c; }
+@media (max-width: 480px) {
+  .confirm-actions { flex-direction: column-reverse; }
+  .confirm-actions .btn { width: 100%; justify-content: center; }
+}

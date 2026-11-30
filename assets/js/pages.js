@@ -328,7 +328,12 @@
       });
       m.querySelector('#eit-del').addEventListener('click', async () => {
         if (realized) return;
-        if (!window.confirm(`Excluir o item "${it.description}" da planilha? A exclusão não pode ser desfeita pelo painel.`)) return;
+        const ok = await U.confirm({
+          title: 'Excluir este item da planilha?',
+          message: `“${it.description}” será removido da aba [GERAL]. A exclusão não pode ser desfeita pelo painel.`,
+          confirmLabel: 'Excluir item', danger: true,
+        });
+        if (!ok) return;
         busy(true); err.textContent = '';
         try {
           await S.post('deleteItem', { row: it.row, expect });
