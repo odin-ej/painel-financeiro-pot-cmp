@@ -23,8 +23,11 @@
 
   const CFG = window.PAINEL_CONFIG;
   const S = window.Sheets;
-  /** Modo gestão ("Gerenciar POT"): só nele aparecem edição de itens e de análises. */
-  const GESTAO = window.PAINEL_MODO === 'gestao';
+  /**
+   * Estamos na área "Gerenciar POT" (#/gerenciar/…)? Só nela aparecem a edição de
+   * itens e de análises; as mesmas telas fora dela são somente consulta.
+   */
+  function gestao() { return /^#\/gerenciar/.test(location.hash); }
 
   /* ------------------------------------------------------------------ */
   /* Blocos compartilhados                                               */
@@ -240,7 +243,7 @@
       <div class="tx-list">${txs.length ? txs.map((t) => `<button class="tx" data-tx="${t.id}"><span class="d">${F.date(t.date)}</span><span class="n">${esc(t.description)}</span><span class="a">${F.money(t.amount)}</span></button>`).join('') : '<p class="text-fog body-sm" style="padding:14px 0">Item ainda sem valor realizado.</p>'}</div>
       <div class="tx-total"><span class="label label-strong">Total</span><span class="display num">${F.money(m.realized)}</span></div>`;
     // Leitura: sem rodapé de edição (alterações são feitas no "Gerenciar POT")
-    const foot = !GESTAO ? '' : S.canWrite()
+    const foot = !gestao() ? '' : S.canWrite()
       ?`<span class="label">Alterações vão direto para a planilha</span><button class="btn btn-ghost btn-sm" data-edit-item>${I('edit')} Editar item</button>`
       : `<span class="label">Para editar pelo painel, conecte o Apps Script</span><a class="btn btn-quiet btn-sm" href="#/configuracoes" data-close>Configurar <span class="arr">→</span></a>`;
     U.openDrawer({
@@ -645,7 +648,7 @@
     const html = `
       ${pageHead(`Planejamento orçamentário / ${F.periodShort(p)}`, 'Planejamento Orçamentário',
         `O POT de ${esc(F.periodRange(p))}: quanto cada centro planejou gastar, item por item, e como está a execução.`,
-        `${GESTAO ? '<a class="btn btn-primary" href="#/pot/construir">Construir orçamento <span class="arr">→</span></a>' : ''}<div class="seg" role="group" aria-label="Modo de visualização"><button data-mode="manager" aria-pressed="${mode === 'manager'}">Gerencial</button><button data-mode="detailed" aria-pressed="${mode === 'detailed'}">Detalhada</button></div>`)}
+        `${gestao() ? '<a class="btn btn-primary" href="#/gerenciar/construir">Construir orçamento <span class="arr">→</span></a>' : '<a class="btn btn-ghost" href="#/gerenciar/pot">Gerenciar POT <span class="arr">→</span></a>'}<div class="seg" role="group" aria-label="Modo de visualização"><button data-mode="manager" aria-pressed="${mode === 'manager'}">Gerencial</button><button data-mode="detailed" aria-pressed="${mode === 'detailed'}">Detalhada</button></div>`)}
       <div class="stat-strip" style="margin-bottom:var(--s48)">
         <div class="cell"><span class="label">Orçamento total</span><div class="value num">${U.moneyDisplay(t.planned)}</div></div>
         <div class="cell"><span class="label">Realizado</span><div class="value num">${U.moneyDisplay(t.realized)}</div></div>
@@ -799,7 +802,7 @@
           <div class="analysis-meta"><span class="label label-strong">Análise do mês</span>
             <span class="label source-dot ${saved ? (saved.source === 'ai' ? 'ai' : 'manual') : ''}">${saved ? (saved.source === 'ai' ? 'Gerada por IA · revisar' : `Escrita por ${esc(saved.author)} · ${F.date(saved.updatedAt)}`) : 'Rascunho automático · dados do mês'}</span></div>
           <p class="analysis-text${saved ? '' : ' draft'}">${esc(saved ? saved.text : draft)}</p>
-          ${GESTAO ? `<div class="analysis-actions">
+          ${gestao() ? `<div class="analysis-actions">
             <button class="btn btn-ghost btn-sm" data-edit="${ce.id}">${I('edit')} ${saved ? 'Editar análise' : 'Adicionar análise'}</button>
             <button class="btn btn-quiet btn-sm" data-ai="${ce.id}" aria-disabled="true" data-tip="${esc('<div class="tt">Geração por IA</div><div class="tr">Prevista para integração futura. Hoje o rascunho é derivado automaticamente dos dados.</div>')}">${I('spark')} Gerar com IA</button>
           </div>` : ''}
@@ -810,7 +813,7 @@
     const html = `
       ${pageHead(`Carta mensal de planejamento / ${F.periodShort(p)}`, 'Carta Mensal de Planejamento',
         `${esc(F.monthLabel(month))} — gerada a partir do POT e dos lançamentos. Diretoria de Operações · Gerência Financeira.`,
-        `${U.select('cmp-month', monthOpts, month, { label: 'Mês da carta' })}<span class="chip">${publicada ? 'Publicada' : 'Rascunho'}</span>`)}
+        `${U.select('cmp-month', monthOpts, month, { label: 'Mês da carta' })}<span class="chip">${publicada ? 'Publicada' : 'Rascunho'}</span>${gestao() ? '' : `<a class="btn btn-ghost" href="#/gerenciar/cmp/${month}">Escrever análises <span class="arr">→</span></a>`}`)}
 
       <section aria-labelledby="sec-resumo">
         ${sectionHead('Resumo do mês', `<span id="sec-resumo">Visão geral de ${esc(nomeMes)}</span>`)}
@@ -877,9 +880,10 @@
       </section>`;
 
     return {
-      title: 'Carta Mensal', crumbs: [['Carta Mensal', '#/cmp'], [F.monthLabel(month)]], html, hidePeriod: true,
+      title: gestao() ? 'Análises da CMP' : 'Carta Mensal',
+      crumbs: gestao() ? [['Gerenciar POT', '#/gerenciar/pot'], ['Análises da CMP', '#/gerenciar/cmp'], [F.monthLabel(month)]] : [['Carta Mensal', '#/cmp'], [F.monthLabel(month)]], html, hidePeriod: true,
       mount(view) {
-        view.querySelector('#cmp-month').addEventListener('change', (e) => { location.hash = `#/cmp/${e.target.value}`; });
+        view.querySelector('#cmp-month').addEventListener('change', (e) => { location.hash = `${gestao() ? '#/gerenciar/cmp/' : '#/cmp/'}${e.target.value}`; });
         // Ao navegar da CMP para um centro, o período global passa a ser o mês da carta (contexto preservado)
         view.querySelectorAll('[data-setmonth]').forEach((el) => el.addEventListener('click', () => ctx.setPeriod(p, true)));
         view.addEventListener('click', (e) => {

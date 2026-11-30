@@ -481,7 +481,7 @@
     const prev = F.aggregate(prevQ);
 
     const html = `
-      <nav class="crumbs-inline"><a class="label" href="#/pot">← Planejamento orçamentário</a></nav>
+      <nav class="crumbs-inline"><a class="label" href="#/gerenciar/pot">← Itens do POT</a></nav>
       ${pageHead(`Planejamento orçamentário / construção`, 'Construir orçamento',
         `Monte o POT de ${esc(F.periodLabel(q))} (${esc(F.periodRange(q))}). Os itens ficam em rascunho até você enviá-los para a aba [GERAL] da planilha.`,
         `${U.select('bq', qOpts, qKey(q), { label: 'Trimestre do orçamento' })}
@@ -630,10 +630,10 @@
     }
 
     return {
-      title: 'Construir orçamento', crumbs: [['Planejamento Orçamentário', '#/pot'], ['Construir orçamento']], html, hidePeriod: true,
+      title: 'Construir orçamento', crumbs: [['Gerenciar POT', '#/gerenciar/pot'], ['Construir orçamento']], html, hidePeriod: true,
       mount(view) {
         renderDraft(view);
-        view.querySelector('#bq').addEventListener('change', (e) => { location.hash = `#/pot/construir?q=${e.target.value}`; });
+        view.querySelector('#bq').addEventListener('change', (e) => { location.hash = `#/gerenciar/construir?q=${e.target.value}`; });
         view.querySelector('#b-add').addEventListener('click', () => {
           const last = rows[rows.length - 1];
           rows.push(blankRow(q, last ? { month: last.month, center: last.center } : {}));

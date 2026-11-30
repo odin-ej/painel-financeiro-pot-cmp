@@ -6,12 +6,17 @@
  *   #/                     Visão Geral
  *   #/centros              Índice de centros de custo
  *   #/centros/:id?cat=     Dashboard do centro (cat abre o drawer da categoria)
- *   #/pot                  Planejamento Orçamentário
- *   #/pot/construir?q=AAAA-T   Construtor do orçamento (escreve na planilha)
- *   #/cmp/:AAAA-MM         Carta Mensal de Planejamento
+ *   #/pot                  Planejamento Orçamentário (consulta)
+ *   #/cmp/:AAAA-MM         Carta Mensal de Planejamento (consulta)
+ *   #/comparar?m=…         Comparar meses
  *   #/indicadores          Indicadores financeiros (aba Operações)
  *   #/lancamentos?q=&centro=&cat=   Lançamentos (filtros pré-aplicados por URL)
- *   #/configuracoes, #/perfil
+ *   #/perfil
+ *  Área "Gerenciar POT" (escreve na planilha via Apps Script):
+ *   #/gerenciar/pot        Itens do POT com edição
+ *   #/gerenciar/construir?q=AAAA-T   Construtor do orçamento
+ *   #/gerenciar/cmp/:AAAA-MM   Análises da CMP (escrita)
+ *   #/configuracoes        Apps Script e chave de acesso
  *
  * Expõe window.App = { sync, reload } para as telas.
  * Dependências: Fin, UI, Sheets, Pages.
@@ -395,10 +400,8 @@
   function render(keepDrawer) {
     if (!state.period) return; // ainda carregando
     const { parts, query } = parseHash();
-    // Modos: a leitura não abre telas que gravam na planilha; a gestão começa nos itens do POT
-    const gestao = window.PAINEL_MODO === 'gestao';
-    if (!gestao && ((parts[0] === 'pot' && parts[1] === 'construir') || parts[0] === 'configuracoes')) { location.replace('#/'); return; }
-    if (gestao && (!parts[0] || parts[0] === 'visao-geral')) { location.replace('#/pot'); return; }
+    // Endereço antigo do construtor → nova área "Gerenciar POT"
+    if (parts[0] === 'pot' && parts[1] === 'construir') { location.replace(`#/gerenciar/construir${location.hash.includes('?') ? '?' + location.hash.split('?')[1] : ''}`); return; }
     // ?p=<chave> na URL define o período (links da comparação e links compartilhados)
     if (query.p) { const q = F.parsePeriodKey(query.p); if (q && hasData(q)) { rememberSingle(); state.period = q; save(); } }
     const ctx ={ state, save, render, setPeriod };
@@ -407,13 +410,22 @@
     if (!a || a === 'visao-geral') { page = P.overview(ctx); navKey = 'overview'; }
     else if (a === 'centros' && !b) { page = P.centersIndex(ctx); navKey = 'centers'; }
     else if (a === 'centros') { page = P.centerPage(ctx, b); navKey = 'centers'; }
-    else if (a === 'pot' && b === 'construir') { page = P.builderPage(ctx, query); navKey = 'builder'; }
+    // Área "Gerenciar POT": mesmas telas, com edição (ver Pages › gestao())
+    else if (a === 'gerenciar' && b === 'construir') { page = P.builderPage(ctx, query); navKey = 'builder'; }
+    else if (a === 'gerenciar' && b === 'cmp') { page = P.cmpPage(ctx, parts[2]); navKey = 'g-cmp'; }
+    else if (a === 'gerenciar') {
+      page = P.potPage(ctx); navKey = 'g-pot';
+      page = { ...page, title: 'Itens do POT', crumbs: [['Gerenciar POT', '#/gerenciar/pot'], ['Itens do POT']] };
+    }
     else if (a === 'pot') { page = P.potPage(ctx); navKey = 'pot'; }
     else if (a === 'cmp') { page = P.cmpPage(ctx, b); navKey = 'cmp'; }
     else if (a === 'comparar') { page = P.comparePage(ctx, query); navKey = 'compare'; }
     else if (a === 'indicadores') { page = P.indicatorsPage(ctx, b, query); navKey = 'ind'; }
     else if (a === 'lancamentos') { page = P.txPage(ctx, query); navKey = 'tx'; }
-    else if (a === 'configuracoes') { page = P.settingsPage(ctx); navKey = 'settings'; }
+    else if (a === 'configuracoes') {
+      page = P.settingsPage(ctx); navKey = 'settings';
+      page = { ...page, crumbs: [['Gerenciar POT', '#/gerenciar/pot'], ...page.crumbs.slice(-1)] };
+    }
     else if (a === 'perfil') { page = P.profilePage(ctx); navKey = 'profile'; }
     else { page = P.notFound(); navKey = ''; }
 
@@ -565,5 +577,9 @@
   });
 
   window.App = { sync, reload, state, pushPeriod };
+  // Link antigo da versão de gestão (?modo=gestao) → abre a área Gerenciar POT
+  if (new URLSearchParams(location.search).get('modo') === 'gestao' && !/^#\/gerenciar/.test(location.hash)) {
+    history.replaceState(null, '', `${location.pathname}#/gerenciar/pot`);
+  }
   reload();
 })();
