@@ -173,7 +173,7 @@
 
     const html = `
       ${pageHead(`Comparar / ${n} meses`, 'Comparar meses', `${esc(F.periodLabel(joint))}. Cada mês em uma coluna; “Conjunto” soma os meses e “Média” é a média mensal.`,
-        `<a class="btn btn-primary" href="#/visao-geral?p=${F.periodKey(joint)}">Analisar juntos <span class="arr">→</span></a>`)}
+        `<button class="btn btn-primary" data-cmp-join>Analisar juntos <span class="arr">→</span></button>`)}
       <div class="cmp-months">${months.map((m) => `<span class="cmp-chip">${esc(F.monthLabel(m))}<a href="#/comparar?m=${months.filter((x) => x !== m).join(',')}" aria-label="Remover ${esc(F.monthLabel(m))}" title="Remover">×</a></span>`).join('')}</div>
 
       <section class="section">
@@ -204,6 +204,8 @@
     return {
       title: 'Comparar meses', crumbs: [['Comparar meses']], html,
       mount(view) {
+        // Analisar juntos: entra no histórico (o Voltar do navegador retorna à comparação e ao período anterior)
+        view.querySelector("[data-cmp-join]").addEventListener("click", () => window.App.pushPeriod(joint, "#/visao-geral"));
         // Tooltips das barras são globais (data-tip, ui.js); aqui só a troca de métrica
         view.querySelectorAll('[data-cmp-metric]').forEach((b) => b.addEventListener('click', () => { ctx.state.cmpMetric = b.dataset.cmpMetric; ctx.render(true); }));
       },

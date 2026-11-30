@@ -1099,3 +1099,10 @@ a.insight:hover { background: rgba(63, 64, 65, 0.25); }
 /* Rótulos longos (vários meses) não podem empurrar a barra superior */
 .pp-trigger { max-width: 340px; }
 .pp-val { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+/* Indicadores: escolha R$ | % no card */
+.seg-unit { flex: none; }
+.seg-unit button { min-width: 38px; }
+/* Sair da análise de vários meses (no lugar da seta "próximo") */
+.pp-exit { color: var(--cyan-signal); border-color: rgba(0, 179, 221, 0.4); }
+.pp-exit:hover { background: rgba(0, 179, 221, 0.1) !important; color: var(--pure) !important; }

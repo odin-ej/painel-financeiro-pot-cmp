@@ -53,7 +53,7 @@
   /** Persiste preferências leves (não dados de negócio). */
   function save() {
     try {
-      localStorage.setItem(PREF_KEY, JSON.stringify({ period: state.period && F.periodKey(state.period), centerSort: state.centerSort, catSort: state.catSort, potMode: state.potMode }));
+      localStorage.setItem(PREF_KEY, JSON.stringify({ period: state.period && F.periodKey(state.period), lastSingle: state.lastSingle && F.periodKey(state.lastSingle), centerSort: state.centerSort, catSort: state.catSort, potMode: state.potMode }));
     } catch (e) { /* armazenamento indisponível */ }
   }
 
@@ -63,10 +63,53 @@
    * @param {boolean} [silent] - apenas atualiza o estado (a navegação seguinte renderiza)
    */
   function setPeriod(p, silent) {
+    rememberSingle();
     state.period = p;
     pp.open = false; // escolher um período sempre fecha o painel do seletor
     save();
+    stripPeriodParam();
     if (!silent) render();
+  }
+
+  /**
+   * Guarda o último período "simples" (mês/trimestre/ano) antes de trocar,
+   * para que sair da análise de vários meses volte exatamente para ele.
+   */
+  function rememberSingle() {
+    if (state.period && state.period.kind !== 'custom') state.lastSingle = state.period;
+  }
+
+  /**
+   * Remove ?p= da URL sem criar entrada no histórico. Sem isso, um período
+   * escolhido no seletor seria desfeito no próximo redesenho pela URL antiga.
+   */
+  function stripPeriodParam() {
+    const [path, qs] = location.hash.split('?');
+    if (!qs) return;
+    const q = new URLSearchParams(qs);
+    if (!q.has('p')) return;
+    q.delete('p');
+    const rest = q.toString();
+    history.replaceState(history.state, '', `${location.pathname}${location.search}${path}${rest ? '?' + rest : ''}`);
+  }
+
+  /**
+   * Troca de período registrando no histórico do navegador: marca a entrada
+   * atual com o período em uso e empilha uma nova com o período novo.
+   * @param {Period} q
+   * @param {string|null} hash - rota de destino (null = continua na mesma página)
+   */
+  function pushPeriod(q, hash) {
+    history.replaceState({ ...(history.state || {}), period: F.periodKey(state.period) }, '');
+    const url = hash ? `${location.pathname}${location.search}${hash}` : location.href;
+    history.pushState({ period: F.periodKey(q) }, '', url);
+    setPeriod(q); // pushState não dispara hashchange: setPeriod renderiza
+  }
+
+  /** Sai da análise de vários meses: volta ao último período simples (ou ao mês atual). */
+  function exitCustom() {
+    const back = state.lastSingle && hasData(state.lastSingle) ? state.lastSingle : currentOf('month');
+    applyPeriod(back);
   }
 
   /* ------------------------------------------------------------------ */
@@ -91,6 +134,8 @@
       if (changed || !onlyIfChanged) {
         F.init(res.data);
         if (!state.period) state.period = validPeriod(F.parsePeriodKey(prefs.period)) || currentQuarter();
+        // Período simples anterior (para sair da análise de vários meses após recarregar)
+        if (!state.lastSingle && prefs.lastSingle) state.lastSingle = validPeriod(F.parsePeriodKey(prefs.lastSingle));
         const y = window.scrollY;
         render(true);
         if (onlyIfChanged || manual) window.scrollTo(0, y);
@@ -210,7 +255,10 @@
       <button class="pp-trigger" id="pp-trigger" aria-haspopup="dialog" aria-expanded="${pp.open}" title="${F.esc(val)}">
         <span class="pp-tag${cmp || p.kind === 'custom' ? ' is-multi' : ''}">${tag}</span><span class="pp-val">${F.esc(val)}</span>${chev}
       </button>
-      <button class="pp-step" data-pp-step="1" aria-label="Próximo período"${next ? ` title="${F.esc(F.periodLabel(next))}"` : ' disabled'}>›</button>
+      ${!cmp && p.kind === 'custom'
+        // Vários meses não têm "próximo": no lugar da seta, um botão para voltar ao período simples
+        ? `<button class="pp-step pp-exit" data-pp-exit aria-label="Sair dos vários meses" title="Voltar para ${F.esc(state.lastSingle ? F.periodLabel(state.lastSingle) : 'o mês atual')}">×</button>`
+        : `<button class="pp-step" data-pp-step="1" aria-label="Próximo período"${next ? ` title="${F.esc(F.periodLabel(next))}"` : ' disabled'}>›</button>`}
       ${pp.open ? periodPopover() : ''}
     </div>`;
   }
@@ -348,7 +396,7 @@
     if (!state.period) return; // ainda carregando
     const { parts, query } = parseHash();
     // ?p=<chave> na URL define o período (links da comparação e links compartilhados)
-    if (query.p) { const q = F.parsePeriodKey(query.p); if (q && hasData(q)) { state.period = q; save(); } }
+    if (query.p) { const q = F.parsePeriodKey(query.p); if (q && hasData(q)) { rememberSingle(); state.period = q; save(); } }
     const ctx ={ state, save, render, setPeriod };
     const [a, b] = parts;
     let page, navKey;
@@ -430,8 +478,11 @@
       }
       const yr = t('[data-pp-year]');
       if (yr) { pp.year += Number(yr.dataset.ppYear); redrawPicker(false); const b = slot.querySelector(`[data-pp-year="${yr.dataset.ppYear}"]`); if (b && !b.disabled) b.focus(); return; }
+      if (t('[data-pp-exit]')) { exitCustom(); return; }
       if (t('[data-pp-multi]')) {
         pp.multi = !pp.multi;
+        // Desligar "Vários meses" com a análise conjunta ativa = voltar ao período simples
+        if (!pp.multi && state.period.kind === 'custom' && !onCompare()) { exitCustom(); return; }
         if (pp.multi && !pp.sel.length && state.period.kind === 'month') pp.sel = F.periodMonths(state.period);
         redrawPicker(false); slot.querySelector('[data-pp-multi]').focus(); return;
       }
@@ -445,8 +496,10 @@
       if (t('[data-pp-join]')) {
         const q = F.customPeriod(pp.sel);
         if (!q) return;
-        // Saindo da comparação, a análise conjunta abre na Visão Geral
-        applyPeriod(q);
+        if (q.kind !== 'custom') { applyPeriod(q); return; }
+        // Cria uma entrada no histórico com o período: o "Voltar" do navegador
+        // desfaz a análise conjunta (ver listener de popstate). Na comparação, abre na Visão Geral.
+        pushPeriod(q, onCompare() ? '#/visao-geral' : null);
         return;
       }
       if (t('[data-pp-compare]')) {
@@ -486,6 +539,18 @@
     document.querySelector('.sidebar').classList.contains('open') ? closeSidebar() : openSidebar();
   });
   window.addEventListener('hashchange', () => render());
+  // Voltar/Avançar do navegador entre entradas criadas por "Analisar juntos"
+  // (cada uma guarda o período em history.state): reaplica o período daquela entrada.
+  window.addEventListener('popstate', (e) => {
+    const k = e.state && e.state.period;
+    const q = k && F.parsePeriodKey(k);
+    if (!q || !hasData(q) || F.periodKey(state.period) === k) return;
+    rememberSingle();
+    state.period = q;
+    pp.open = false;
+    save();
+    render();
+  });
 
   // Atualização automática: a cada N minutos com a aba visível, e ao voltar para a aba.
   // Só redesenha se a planilha mudou — e nunca com um modal aberto (evita perder digitação).
@@ -495,6 +560,6 @@
     if (document.visibilityState === 'visible' && sync.status && Date.now() - new Date(sync.status.loadedAt).getTime() > 60 * 1000) auto();
   });
 
-  window.App = { sync, reload, state };
+  window.App = { sync, reload, state, pushPeriod };
   reload();
 })();

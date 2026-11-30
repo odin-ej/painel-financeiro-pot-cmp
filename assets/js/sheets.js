@@ -412,6 +412,27 @@
     } catch (e) { return null; }
   }
 
+  /**
+   * Indicador com meta em % mas só em R$ na planilha (ex.: Resultado de Caixa,
+   * meta 15%): acrescenta a linha percentual "Resultado (% das entradas)" =
+   * Resultado ÷ Entradas totais × 100, para permitir a visão em %.
+   * Meses sem entradas ficam vazios (divisão por zero não vira 0%).
+   * @param {Object} b - bloco de indicador (mutado)
+   */
+  function derivePct(b) {
+    if (!/%/.test(b.meta || '') || b.rows.some((r) => r.kind === 'pct')) return;
+    const res = b.rows.find((r) => r.kind === 'money' && /^resultado/i.test(r.label));
+    const base = b.rows.find((r) => r.kind === 'money' && /^entradas/i.test(r.label));
+    if (!res || !base) return;
+    b.rows.push({
+      label: 'Resultado (% das entradas)', kind: 'pct', derived: true, total: '', meta: '', progress: '',
+      values: res.values.map((v, i) => {
+        const e = base.values[i];
+        return v === null || !e ? null : (v / e) * 100;
+      }),
+    });
+  }
+
   /* ------------------------------------------------------------------ */
   /* Carga principal                                                     */
   /* ------------------------------------------------------------------ */
@@ -454,6 +475,7 @@
       indicators = parseIndicators(indText, C.indicadores.marcador);
       const hide = (C.indicadores.ocultar || []).map(norm);
       indicators.blocks = indicators.blocks.filter((b) => !hide.includes(norm(b.title)));
+      indicators.blocks.forEach(derivePct);
       // Organiza por tema (config.grupos): define b.theme e ordena grupo → item.
       // Blocos fora das listas mantêm a ordem da planilha, no grupo "Outros".
       const grupos = C.indicadores.grupos || [];

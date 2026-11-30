@@ -110,9 +110,43 @@
       .map((r) => ({ name: r.label, values: pick(block, r, months) }));
   }
 
-  /** Chips de meta/progresso/total vindos da planilha. */
+  /** Chips de meta/total vindos da planilha (o "progresso" não é exibido). */
   function chipsOf(b, h) {
-    return [b.meta && `<span class="chip">Meta ${esc(b.meta)}</span>`, b.progress && `<span class="chip">Progresso ${esc(b.progress)}</span>`, h.total && `<span class="chip">Total ${esc(h.total)}</span>`].filter(Boolean).join('');
+    return [b.meta && `<span class="chip">Meta ${esc(b.meta)}</span>`, h.total && `<span class="chip">Total ${esc(h.total)}</span>`].filter(Boolean).join('');
+  }
+
+  // Linhas que costumam ser denominador (base) da porcentagem — não são "o valor" do indicador
+  const DENOMINADOR = /faturamento|total do per[ií]odo|^sa[ií]das( totais)?$/i;
+
+  /**
+   * Linhas equivalentes do indicador em R$ e em %:
+   *  - em %: a manchete percentual, a linha "%"/"Porcentagem" ou a derivada (sheets.derivePct);
+   *  - em R$: a manchete em R$ ou o numerador da porcentagem (ex.: Vencidos na
+   *    Taxa de inadimplência, Entradas na TCR, Gastos Fixos na Rigidez).
+   * @returns {{money:Object|null, pct:Object|null, toggle:boolean}} toggle = indicador tem as duas visões e meta em %
+   */
+  function unitRows(b) {
+    const h = headline(b);
+    const pct = h.kind === 'pct' ? h
+      : (b.rows.find((r) => r.kind === 'pct' && (r.derived || /^%$|^porcentagem/i.test(r.label))) || b.rows.find((r) => r.kind === 'pct') || null);
+    const money = h.kind === 'money' ? h : ([...b.rows].reverse().find((r) => r.kind === 'money' && !DENOMINADOR.test(r.label)) || null);
+    const metaPct = /%/.test(b.meta || '') || h.kind === 'pct';
+    return { money, pct, toggle: !!(money && pct && metaPct) };
+  }
+
+  /** Linha em destaque conforme a unidade escolhida para o indicador (padrão: a manchete). */
+  function shownRow(ctx, b) {
+    const u = unitRows(b);
+    const k = (ctx.state.indUnit || {})[b.id];
+    return u.toggle && k && u[k] ? u[k] : headline(b);
+  }
+
+  /** Botões R$ | % do indicador (só quando ele tem as duas visões). */
+  function unitSeg(ctx, b) {
+    const u = unitRows(b);
+    if (!u.toggle) return '';
+    const cur = shownRow(ctx, b).kind;
+    return `<div class="seg seg-unit" role="group" aria-label="Ver em valores ou porcentagem">${[['money', 'R$'], ['pct', '%']].map(([k, l]) => `<button data-unit="${k}" data-unit-for="${b.id}" aria-pressed="${cur === k}">${l}</button>`).join('')}</div>`;
   }
 
   /**
@@ -225,7 +259,7 @@
     shown.forEach((b) => { if (picked.length < 4 && !picked.includes(b)) picked.push(b); });
 
     const strip = picked.map((b) => {
-      const h = headline(b);
+      const h = shownRow(ctx, b);
       const a = average(b, h, am);
       return `<a class="cell ind-kpi" href="#/indicadores/${b.id}">
         <span class="label">${esc(b.title)}</span>
@@ -235,13 +269,14 @@
     }).join('');
 
     const card = (b) => {
-      const h = headline(b);
+      const h = shownRow(ctx, b);
       const a = average(b, h, am);
       const plotted = plottedOf(b, h, vm.chart);
       const chips = chipsOf(b, h);
       return `<article class="panel ind-card" id="ind-${b.id}" data-block="${b.id}">
         <div class="panel-head" style="margin-bottom:16px">
           <div>${b.group ? `<span class="label">${esc(b.group)}</span>` : ''}<h2 class="h2"${b.group ? ' style="margin-top:8px"' : ''}><a href="#/indicadores/${b.id}" class="ind-title">${esc(b.title)}</a></h2></div>
+          ${unitSeg(ctx, b)}
         </div>
         <div class="ind-head">
           <div><div class="display num ind-value">${a ? esc(U.fmtKind(h.kind, a.v)) : '—'}</div></div>
@@ -283,10 +318,17 @@
           const on = ids.every((x) => sel.includes(x));
           go(on ? sel.filter((x) => !ids.includes(x)) : [...sel, ...ids.filter((x) => !sel.includes(x))]);
         }));
+        // R$ | %: guarda a escolha por indicador (vale também para a visão individual)
+        view.querySelectorAll('[data-unit]').forEach((btn) => btn.addEventListener('click', () => {
+          const bid = btn.dataset.unitFor;
+          ctx.state.indUnit = { ...(ctx.state.indUnit || {}), [bid]: btn.dataset.unit };
+          if (ctx.state.indView && ctx.state.indView[bid]) ctx.state.indView[bid].kind = btn.dataset.unit;
+          ctx.render(true);
+        }));
         if (!hasData) return;
         shown.forEach((b) => {
           const el = view.querySelector(`[data-block="${b.id}"]`);
-          const h = headline(b);
+          const h = shownRow(ctx, b);
           U.mountSeries(el, vm.chart, plottedOf(b, h, vm.chart), h.kind, b.rows.map((r) => ({ ...r, values: pick(b, r, vm.chart) })));
         });
       },
@@ -304,15 +346,19 @@
       return { title: 'Indicador', crumbs: [['Indicadores', '#/indicadores'], ['Não encontrado']], html: pageHead('Indicadores', 'Indicador não encontrado', 'Ele pode ter sido renomeado na planilha.', `${indicatorPicker(ind)}`), mount: mountPicker };
     }
     const b = ind.blocks[idx];
-    const h = headline(b);
+    const h0 = headline(b);
     const vm = viewMonths(p);
     const am = avgMonths(p);
-    const a = average(b, h, am);
-    const kinds = [...new Set([h.kind, ...b.rows.map((r) => r.kind)])];
+    const kinds = [...new Set([h0.kind, ...b.rows.map((r) => r.kind)])];
     const KIND_LABEL = { money: 'R$', pct: '%', num: 'Nº' };
     ctx.state.indView = ctx.state.indView || {};
-    const vs = ctx.state.indView[id] || (ctx.state.indView[id] = { kind: h.kind, hidden: new Set() });
-    if (!kinds.includes(vs.kind)) vs.kind = h.kind;
+    // A unidade começa na escolhida no card (R$ | %), se houver
+    const vs = ctx.state.indView[id] || (ctx.state.indView[id] = { kind: shownRow(ctx, b).kind, hidden: new Set() });
+    if (!kinds.includes(vs.kind)) vs.kind = h0.kind;
+    // O número principal acompanha a unidade do gráfico quando o indicador tem essa versão
+    const u = unitRows(b);
+    const h = (vs.kind === 'money' || vs.kind === 'pct') && u[vs.kind] ? u[vs.kind] : h0;
+    const a = average(b, h, am);
     const prev = ind.blocks[idx - 1], next = ind.blocks[idx + 1];
     const yearMonths = viewMonths({ kind: 'year', year: p.year }).chart;
 
@@ -326,7 +372,7 @@
         </div>
         <div class="stats">
           ${b.rows.filter((r) => r !== h).slice(0, 4).map((r) => { const v = average(b, r, am); return `<div class="stat"><div><span class="label">${esc(r.label)}</span></div><span class="value num" style="font-size:24px">${v ? esc(U.fmtKind(r.kind, v.v)) : '—'}</span></div>`; }).join('')}
-          ${b.meta || b.progress ? `<div class="stat"><div><span class="label">Meta</span></div><span class="value" style="font-size:20px">${esc(b.meta || '—')}</span></div>` : ''}
+          ${b.meta ? `<div class="stat"><div><span class="label">Meta</span></div><span class="value" style="font-size:20px">${esc(b.meta || '—')}</span></div>` : ''}
         </div>
       </section>
 
@@ -368,7 +414,12 @@
       mount(view) {
         mountPicker(view);
         drawChart(view);
-        view.querySelectorAll('[data-kind-ind]').forEach((btn) => btn.addEventListener('click', () => { vs.kind = btn.dataset.kindInd; ctx.render(); }));
+        view.querySelectorAll('[data-kind-ind]').forEach((btn) => btn.addEventListener('click', () => {
+          vs.kind = btn.dataset.kindInd;
+          // Mantém o card da lista na mesma unidade escolhida aqui
+          if (vs.kind === 'money' || vs.kind === 'pct') ctx.state.indUnit = { ...(ctx.state.indUnit || {}), [id]: vs.kind };
+          ctx.render(true);
+        }));
         view.querySelectorAll('[data-series-row]').forEach((btn) => btn.addEventListener('click', () => {
           const k = btn.dataset.seriesRow;
           vs.hidden.has(k) ? vs.hidden.delete(k) : vs.hidden.add(k);
