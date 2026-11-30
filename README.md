@@ -4,6 +4,15 @@ Painel que unifica o **POT** (Planejamento Orçamentário Trimestral), a **CMP**
 
 Publicado em https://odin-ej.github.io/painel-financeiro-pot-cmp/
 
+## Dois modos (abas da plataforma interna)
+
+| Aba na plataforma | Endereço | O que mostra |
+|---|---|---|
+| **Aba POT** (visualização) | `https://odin-ej.github.io/painel-financeiro-pot-cmp/` | Visão Geral, Centros, POT, Carta Mensal (leitura), Comparar meses, Indicadores, Lançamentos. Nenhuma ação grava na planilha. |
+| **Gerenciar POT** | `https://odin-ej.github.io/painel-financeiro-pot-cmp/?modo=gestao` | Itens do POT (com edição), Construir orçamento, Análises da CMP (escrita) e Configurações do Apps Script. |
+
+O modo é lido do endereço (`config.js › PAINEL_MODO`). Ele só organiza a interface: quem impede a escrita de fato é a chave do Apps Script, que fica apenas no navegador dos gestores, e — depois da integração — o login da plataforma.
+
 ## Como os dados chegam
 
 O painel não guarda dados próprios. A cada acesso (e a cada 5 minutos com a aba aberta) o navegador lê:

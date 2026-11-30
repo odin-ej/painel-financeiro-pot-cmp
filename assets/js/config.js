@@ -9,6 +9,18 @@
  * NOTA: as planilhas precisam estar compartilhadas como
  * "Qualquer pessoa com o link — Leitor" para o navegador conseguir lê-las.
  */
+/**
+ * Modo do painel, definido pelo endereço (para a plataforma interna ter duas abas):
+ *  - leitura (padrão) → "Aba POT": consulta, sem nenhuma ação que grave na planilha;
+ *    …/painel-financeiro-pot-cmp/
+ *  - gestao → "Gerenciar POT": itens do POT, construção do orçamento, análises da CMP
+ *    e configuração do Apps Script; …/painel-financeiro-pot-cmp/?modo=gestao
+ * SEGURANCA: o modo só organiza a interface. Quem impede a escrita de verdade é a
+ * chave do Apps Script (só gestores a têm) e, na plataforma, o login dela.
+ */
+window.PAINEL_MODO = new URLSearchParams(location.search).get('modo') === 'gestao' ? 'gestao' : 'leitura';
+document.documentElement.dataset.modo = window.PAINEL_MODO;
+
 window.PAINEL_CONFIG = {
   /** Planilha do POT (aba [GERAL] = itens planejados e realizados). */
   pot: {

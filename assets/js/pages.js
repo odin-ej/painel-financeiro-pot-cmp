@@ -23,6 +23,8 @@
 
   const CFG = window.PAINEL_CONFIG;
   const S = window.Sheets;
+  /** Modo gestão ("Gerenciar POT"): só nele aparecem edição de itens e de análises. */
+  const GESTAO = window.PAINEL_MODO === 'gestao';
 
   /* ------------------------------------------------------------------ */
   /* Blocos compartilhados                                               */
@@ -237,8 +239,9 @@
       <div class="section-head" style="margin-bottom:8px"><span class="label label-strong">Realizado nesta linha · ${txs.length}</span></div>
       <div class="tx-list">${txs.length ? txs.map((t) => `<button class="tx" data-tx="${t.id}"><span class="d">${F.date(t.date)}</span><span class="n">${esc(t.description)}</span><span class="a">${F.money(t.amount)}</span></button>`).join('') : '<p class="text-fog body-sm" style="padding:14px 0">Item ainda sem valor realizado.</p>'}</div>
       <div class="tx-total"><span class="label label-strong">Total</span><span class="display num">${F.money(m.realized)}</span></div>`;
-    const foot = S.canWrite()
-      ? `<span class="label">Alterações vão direto para a planilha</span><button class="btn btn-ghost btn-sm" data-edit-item>${I('edit')} Editar item</button>`
+    // Leitura: sem rodapé de edição (alterações são feitas no "Gerenciar POT")
+    const foot = !GESTAO ? '' : S.canWrite()
+      ?`<span class="label">Alterações vão direto para a planilha</span><button class="btn btn-ghost btn-sm" data-edit-item>${I('edit')} Editar item</button>`
       : `<span class="label">Para editar pelo painel, conecte o Apps Script</span><a class="btn btn-quiet btn-sm" href="#/configuracoes" data-close>Configurar <span class="arr">→</span></a>`;
     U.openDrawer({
       head, body, foot,
@@ -642,7 +645,7 @@
     const html = `
       ${pageHead(`Planejamento orçamentário / ${F.periodShort(p)}`, 'Planejamento Orçamentário',
         `O POT de ${esc(F.periodRange(p))}: quanto cada centro planejou gastar, item por item, e como está a execução.`,
-        `<a class="btn btn-primary" href="#/pot/construir">Construir orçamento <span class="arr">→</span></a><div class="seg" role="group" aria-label="Modo de visualização"><button data-mode="manager" aria-pressed="${mode === 'manager'}">Gerencial</button><button data-mode="detailed" aria-pressed="${mode === 'detailed'}">Detalhada</button></div>`)}
+        `${GESTAO ? '<a class="btn btn-primary" href="#/pot/construir">Construir orçamento <span class="arr">→</span></a>' : ''}<div class="seg" role="group" aria-label="Modo de visualização"><button data-mode="manager" aria-pressed="${mode === 'manager'}">Gerencial</button><button data-mode="detailed" aria-pressed="${mode === 'detailed'}">Detalhada</button></div>`)}
       <div class="stat-strip" style="margin-bottom:var(--s48)">
         <div class="cell"><span class="label">Orçamento total</span><div class="value num">${U.moneyDisplay(t.planned)}</div></div>
         <div class="cell"><span class="label">Realizado</span><div class="value num">${U.moneyDisplay(t.realized)}</div></div>
@@ -796,10 +799,10 @@
           <div class="analysis-meta"><span class="label label-strong">Análise do mês</span>
             <span class="label source-dot ${saved ? (saved.source === 'ai' ? 'ai' : 'manual') : ''}">${saved ? (saved.source === 'ai' ? 'Gerada por IA · revisar' : `Escrita por ${esc(saved.author)} · ${F.date(saved.updatedAt)}`) : 'Rascunho automático · dados do mês'}</span></div>
           <p class="analysis-text${saved ? '' : ' draft'}">${esc(saved ? saved.text : draft)}</p>
-          <div class="analysis-actions">
+          ${GESTAO ? `<div class="analysis-actions">
             <button class="btn btn-ghost btn-sm" data-edit="${ce.id}">${I('edit')} ${saved ? 'Editar análise' : 'Adicionar análise'}</button>
             <button class="btn btn-quiet btn-sm" data-ai="${ce.id}" aria-disabled="true" data-tip="${esc('<div class="tt">Geração por IA</div><div class="tr">Prevista para integração futura. Hoje o rascunho é derivado automaticamente dos dados.</div>')}">${I('spark')} Gerar com IA</button>
-          </div>
+          </div>` : ''}
         </div>
       </article>`;
     }).join('');

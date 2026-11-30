@@ -395,6 +395,10 @@
   function render(keepDrawer) {
     if (!state.period) return; // ainda carregando
     const { parts, query } = parseHash();
+    // Modos: a leitura não abre telas que gravam na planilha; a gestão começa nos itens do POT
+    const gestao = window.PAINEL_MODO === 'gestao';
+    if (!gestao && ((parts[0] === 'pot' && parts[1] === 'construir') || parts[0] === 'configuracoes')) { location.replace('#/'); return; }
+    if (gestao && (!parts[0] || parts[0] === 'visao-geral')) { location.replace('#/pot'); return; }
     // ?p=<chave> na URL define o período (links da comparação e links compartilhados)
     if (query.p) { const q = F.parsePeriodKey(query.p); if (q && hasData(q)) { rememberSingle(); state.period = q; save(); } }
     const ctx ={ state, save, render, setPeriod };

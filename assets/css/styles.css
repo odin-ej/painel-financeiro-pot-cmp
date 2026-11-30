@@ -1106,3 +1106,7 @@ a.insight:hover { background: rgba(63, 64, 65, 0.25); }
 /* Sair da análise de vários meses (no lugar da seta "próximo") */
 .pp-exit { color: var(--cyan-signal); border-color: rgba(0, 179, 221, 0.4); }
 .pp-exit:hover { background: rgba(0, 179, 221, 0.1) !important; color: var(--pure) !important; }
+
+/* Modos do painel (config.js › PAINEL_MODO): cada um esconde o que é do outro */
+html[data-modo='leitura'] [data-modo='gestao'],
+html[data-modo='gestao'] [data-modo='leitura'] { display: none !important; }
