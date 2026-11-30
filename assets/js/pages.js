@@ -653,7 +653,7 @@
     const html = `
       ${pageHead(`Planejamento orçamentário / ${F.periodShort(p)}`, 'Planejamento Orçamentário',
         `O POT de ${esc(F.periodRange(p))}: quanto cada centro planejou gastar, item por item, e como está a execução.`,
-        `${gestao() ? '<a class="btn btn-primary" href="#/gerenciar/construir">Construir orçamento <span class="arr">→</span></a>' : '<a class="btn btn-ghost" href="#/gerenciar/pot">Gerenciar POT <span class="arr">→</span></a>'}<div class="seg" role="group" aria-label="Modo de visualização"><button data-mode="manager" aria-pressed="${mode === 'manager'}">Gerencial</button><button data-mode="detailed" aria-pressed="${mode === 'detailed'}">Detalhada</button></div>`)}
+        `${gestao() ? '<a class="btn btn-primary" href="#/gerenciar/construir">Construir orçamento <span class="arr">→</span></a>' : (window.Embed && window.Embed.ativo ? '' /* na plataforma, a gestão é a aba "Gerenciar POT" */ : '<a class="btn btn-ghost" href="#/gerenciar/pot">Gerenciar POT <span class="arr">→</span></a>')}<div class="seg" role="group" aria-label="Modo de visualização"><button data-mode="manager" aria-pressed="${mode === 'manager'}">Gerencial</button><button data-mode="detailed" aria-pressed="${mode === 'detailed'}">Detalhada</button></div>`)}
       <div class="stat-strip" style="margin-bottom:var(--s48)">
         <div class="cell"><span class="label">Orçamento total</span><div class="value num">${U.moneyDisplay(t.planned)}</div></div>
         <div class="cell"><span class="label">Realizado</span><div class="value num">${U.moneyDisplay(t.realized)}</div></div>

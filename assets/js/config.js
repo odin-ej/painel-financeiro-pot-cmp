@@ -45,6 +45,25 @@ window.PAINEL_CONFIG = {
    */
   appsScriptUrl: '',
 
+  /**
+   * Integração com a plataforma interna (Odin), que exibe o painel dentro de
+   * um iframe com `?embed=1&modo=consulta|gestao`.
+   *
+   * SEGURANCA: só estas origens podem emoldurar o painel. Qualquer outro site
+   * que tente abri-lo num iframe recebe uma tela bloqueada, o que impede
+   * clickjacking nas telas de gestão (o GitHub Pages não permite configurar o
+   * cabeçalho frame-ancestors, por isso a checagem é feita em JS).
+   * Formatos aceitos: origem exata ('https://app.exemplo.org') ou curinga de
+   * subdomínio ('https://*.exemplo.org', sempre HTTPS).
+   */
+  embed: {
+    origensPermitidas: [
+      'https://empresajunior.org',
+      'https://*.empresajunior.org',
+      'http://localhost:3000', // NOTA: ambiente de desenvolvimento da plataforma (next dev)
+    ],
+  },
+
   /** Intervalo de atualização automática, em minutos (5 = equilíbrio entre frescor e carga). */
   refreshMinutes: 5,
 

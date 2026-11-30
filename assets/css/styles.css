@@ -1133,3 +1133,13 @@ a.insight:hover { background: rgba(63, 64, 65, 0.25); }
   .confirm-actions { flex-direction: column-reverse; }
   .confirm-actions .btn { width: 100%; justify-content: center; }
 }
+
+/* ------------------------------------------------------------------ */
+/* Modo embed (dentro da plataforma interna, ver assets/js/embed.js)   */
+/* A navegação passa a ser feita pelas sub-abas da plataforma, então    */
+/* a barra lateral e o botão de menu somem e o conteúdo ocupa a largura. */
+/* ------------------------------------------------------------------ */
+.embed { --sidebar-w: 0px; }
+.embed .sidebar,
+.embed .topbar .menu-btn { display: none !important; }
+.embed .main { margin-left: 0; }

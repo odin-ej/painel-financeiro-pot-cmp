@@ -400,6 +400,9 @@
   function render(keepDrawer) {
     if (!state.period) return; // ainda carregando
     const { parts, query } = parseHash();
+    // Modo embed de consulta (aba "POT" da plataforma): telas de gestão ficam fora
+    const destinoEmbed = window.Embed && window.Embed.redirecionarRota(parts);
+    if (destinoEmbed) { location.replace(destinoEmbed); return; }
     // Endereço antigo do construtor → nova área "Gerenciar POT"
     if (parts[0] === 'pot' && parts[1] === 'construir') { location.replace(`#/gerenciar/construir${location.hash.includes('?') ? '?' + location.hash.split('?')[1] : ''}`); return; }
     // ?p=<chave> na URL define o período (links da comparação e links compartilhados)
@@ -455,6 +458,8 @@
     if (pathKey !== lastPath && keepDrawer !== true) { window.scrollTo(0, 0); view.focus({ preventScroll: true }); }
     lastPath = pathKey;
     closeSidebar();
+    // Plataforma marca a sub-aba correspondente à rota aberta
+    if (window.Embed) window.Embed.notificarRota();
   }
 
   /* ------------------------------------------------------------------ */
@@ -577,8 +582,11 @@
   });
 
   window.App = { sync, reload, state, pushPeriod };
+  // SEGURANCA: iframe de origem não autorizada → não carrega dados nem telas
+  if (window.Embed && window.Embed.bloqueado) { window.Embed.mostrarBloqueio(); return; }
   // Link antigo da versão de gestão (?modo=gestao) → abre a área Gerenciar POT
-  if (new URLSearchParams(location.search).get('modo') === 'gestao' && !/^#\/gerenciar/.test(location.hash)) {
+  // (no modo embed `modo=gestao` é o parâmetro da plataforma, não o link antigo: não redireciona)
+  if (!(window.Embed && window.Embed.ativo) && new URLSearchParams(location.search).get('modo') === 'gestao' && !/^#\/gerenciar/.test(location.hash)) {
     history.replaceState(null, '', `${location.pathname}#/gerenciar/pot`);
   }
   reload();
