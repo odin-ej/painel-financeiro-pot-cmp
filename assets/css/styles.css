@@ -1,64 +1,74 @@
 /*
  * styles.css — Design System do Painel Financeiro (POT + CMP).
  *
- * Fonte de verdade: DESIGN.md ("midnight gallery of quiet wealth").
- *  - Superfícies por degrau de cor (Obsidian → Abyss → Graphite → Steel → Silver), sem sombras.
- *  - Três vozes tipográficas: serif display (emoção/números), sans (UI), mono (labels/dados).
- *  - Cyan Signal reservado para sinais de dados (séries, seleção analítica).
- *  - Cores semânticas apenas para estados financeiros, sempre acompanhadas de texto.
- *  - Amarelo institucional da Empresa JR restrito à marca.
+ * Fonte de verdade: manual da marca da Plataforma Empresa JR (odin-plataform),
+ * para o painel parecer parte nativa da plataforma quando embutido nela.
+ *  - Fundo #00205e, cards #010d26 com borda white/10, cantos rounded-xl.
+ *  - Poppins em todos os textos; títulos e números em negrito.
+ *  - Azul #0126fb para ação/seleção; #5b8aff para destaques de dado e ícones.
+ *  - Farol (emerald/amber/orange/red) só para estados financeiros, sempre com texto.
+ *  - Amarelo institucional #f5b719 restrito à marca.
+ * NOTA: os nomes de token (obsidian, abyss, cyan-signal…) vêm do design anterior;
+ * os valores e a camada "Manual da marca" no fim do arquivo aplicam o novo visual.
  */
 
 /* ------------------------------------------------------------------ */
 /* Tokens                                                              */
 /* ------------------------------------------------------------------ */
 :root {
-  /* Paleta DESIGN.md */
-  --iris-gleam: #847dff;
-  --cyan-signal: #00b3dd;
-  --pale-iris: #d1c9ff;
-  --deep-iris: #4b49aa;
-  --orchid-bloom: #dd90d8;
-  --periwinkle: #90b8f0;
-  --obsidian: #0f1011;
-  --abyss: #090a0b;
-  --graphite: #2e2e2e;
-  --steel: #3f4041;
-  --silver: #cacaca;
-  --fog: #6a6b6b;
-  --ash: #9f9fa0;
-  --cloud: #f5f5f7;
+  /*
+   * Paleta — Manual da marca da Plataforma Empresa JR (odin-plataform).
+   * NOTA: os NOMES dos tokens vêm do design antigo e foram mantidos para não
+   * mexer nas centenas de usos no CSS/JS; só os VALORES mudaram. Equivalências
+   * com as classes Tailwind usadas na plataforma estão ao lado de cada um.
+   */
+  --brand-blue: #0126fb;        /* azul primário: botões, aba ativa, seleção */
+  --brand-blue-soft: #5b8aff;   /* azul claro: ícones, linhas e textos de destaque */
+  --iris-gleam: #a855f7;        /* roxo da paleta de gráficos da plataforma */
+  --cyan-signal: #5b8aff;       /* "sinal de dado" passa a ser o azul claro da marca */
+  --pale-iris: #c7d2fe;
+  --deep-iris: #0126fb;
+  --orchid-bloom: #a855f7;
+  --periwinkle: #5b8aff;
+  --obsidian: #00205e;          /* fundo da área principal (bg-[#00205e]) */
+  --abyss: #010d26;             /* fundo dos cards (bg-[#010d26]) */
+  --graphite: #0b1a3d;          /* superfície elevada (tooltips, chips) */
+  --steel: #2a3c66;             /* barras "planejado", trilhos e bordas fortes */
+  --silver: #d1d5db;            /* gray-300 */
+  --fog: #6b7280;               /* gray-500 — legendas e rótulos */
+  --ash: #9ca3af;               /* gray-400 — texto secundário */
+  --cloud: #ffffff;             /* texto principal */
   --pure: #ffffff;
   --void: #000000;
 
-  /* Marca Empresa JR ADM UFBA — uso restrito (logo e detalhes de identidade) */
-  --brand-yellow: #f7c600;
+  /* Amarelo institucional da plataforma (#f5b719) — logo e detalhes */
+  --brand-yellow: #f5b719;
 
-  /* Semânticas financeiras (dessaturadas para conviver com o canvas escuro) */
-  --ok: #5fbf8e;
-  --warn: #e3b341;
-  --limit: #ee8a48;
-  --over: #ef6461;
-  --idle: #6a6b6b;
+  /* Semânticas financeiras = farol da plataforma (emerald/amber/orange/red-500) */
+  --ok: #10b981;
+  --warn: #f59e0b;
+  --limit: #f97316;
+  --over: #ef4444;
+  --idle: #6b7280;
 
-  /* Linhas e trilhos derivados de Pure com opacidade (sem novas cores) */
-  --hairline: rgba(255, 255, 255, 0.07);
+  /* Linhas: equivalentes a border-white/10 e white/5 da plataforma */
+  --hairline: rgba(255, 255, 255, 0.08);
   --hairline-strong: rgba(255, 255, 255, 0.12);
-  --track: rgba(255, 255, 255, 0.08);
-  --hover: rgba(63, 64, 65, 0.42);   /* Steel translúcido para linhas de tabela */
+  --track: rgba(255, 255, 255, 0.06);
+  --hover: rgba(255, 255, 255, 0.05);
 
-  /* Tipografia (substitutos indicados no DESIGN.md) */
-  --font-display: 'DM Serif Display', 'Lyon Display', Georgia, serif;
-  --font-sans: 'Inter', 'Suisse Int\'l', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-mono: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* Tipografia: a plataforma usa só Poppins (next/font) em todos os textos */
+  --font-display: 'Poppins', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-sans: 'Poppins', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'Poppins', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
 
-  /* Raios (DESIGN.md › Border Radius) */
+  /* Raios: rounded-md / rounded-xl / rounded-2xl da plataforma */
   --r-btn: 8px;
   --r-input: 8px;
   --r-nav: 8px;
-  --r-card: 16px;
-  --r-stat: 16px;
-  --r-feature: 30px;
+  --r-card: 12px;
+  --r-stat: 12px;
+  --r-feature: 16px;
   --r-pill: 9999px;
 
   /* Espaçamento — base 4px */
@@ -91,7 +101,7 @@ h1, h2, h3, h4, p { margin: 0; }
 a { color: inherit; text-decoration: none; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 input, select, textarea { font: inherit; color: inherit; }
-::selection { background: rgba(0, 179, 221, 0.35); color: var(--pure); }
+::selection { background: rgba(91, 138, 255, 0.35); color: var(--pure); }
 
 :focus-visible { outline: 2px solid var(--cloud); outline-offset: 2px; border-radius: 4px; }
 
@@ -206,7 +216,7 @@ input, select, textarea { font: inherit; color: inherit; }
   position: sticky; top: 0; z-index: 30;
   display: flex; align-items: center; gap: var(--s16);
   padding: var(--s12) var(--s40);
-  background: rgba(15, 16, 17, 0.82);
+  background: rgba(0, 32, 94, 0.88);
   backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); /* única profundidade "glass" permitida (nav) */
   border-bottom: 1px solid var(--hairline);
   min-height: 60px;
@@ -376,7 +386,7 @@ textarea.input { width: 100%; min-height: 150px; resize: vertical; line-height: 
 .pp-cell:hover:not(:disabled) { background: rgba(255, 255, 255, 0.05); border-color: var(--hairline-strong); color: var(--cloud); }
 .pp-cell:disabled { opacity: 0.28; cursor: default; }
 /* Selecionado: Cyan Signal é a cor de dado/seleção do sistema */
-.pp-cell[aria-pressed='true'] { background: rgba(0, 179, 221, 0.12); border-color: var(--cyan-signal); color: var(--pure); }
+.pp-cell[aria-pressed='true'] { background: rgba(91, 138, 255, 0.12); border-color: var(--cyan-signal); color: var(--pure); }
 .pp-cell[aria-pressed='true'] b { color: var(--pure); }
 .pp-cell[aria-pressed='true'] span { color: var(--cyan-signal); }
 .pp-cell.is-now::after, .pp-now-dot { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--cyan-signal); }
@@ -404,10 +414,10 @@ textarea.input { width: 100%; min-height: 150px; resize: vertical; line-height: 
 .tone-limit { color: var(--limit); }
 .tone-over { color: var(--over); }
 .tone-idle { color: var(--fog); }
-.badge.tone-over { border-color: rgba(239, 100, 97, 0.35); }
-.badge.tone-limit { border-color: rgba(238, 138, 72, 0.32); }
-.badge.tone-warn { border-color: rgba(227, 179, 65, 0.3); }
-.badge.tone-ok { border-color: rgba(95, 191, 142, 0.28); }
+.badge.tone-over { border-color: rgba(239, 68, 68, 0.35); }
+.badge.tone-limit { border-color: rgba(249, 115, 22, 0.32); }
+.badge.tone-warn { border-color: rgba(245, 158, 11, 0.3); }
+.badge.tone-ok { border-color: rgba(16, 185, 129, 0.28); }
 .chip {
   display: inline-flex; align-items: center; gap: 6px;
   font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase;
@@ -438,7 +448,7 @@ textarea.input { width: 100%; min-height: 150px; resize: vertical; line-height: 
 .bar .excess {
   position: absolute; top: 0; bottom: 0; right: 0;
   border-radius: 0 999px 999px 0;
-  background: repeating-linear-gradient(-45deg, var(--over) 0 3px, rgba(239, 100, 97, 0.45) 3px 6px);
+  background: repeating-linear-gradient(-45deg, var(--over) 0 3px, rgba(239, 68, 68, 0.45) 3px 6px);
 }
 /* Marcador do orçamento (100%) quando há excesso */
 .bar .mark { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--pure); border-radius: 1px; }
@@ -901,7 +911,7 @@ a.insight:hover { background: rgba(63, 64, 65, 0.25); }
 .sheet-link svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 1.6; }
 .kv > .full-kv { grid-column: 1 / -1; padding-left: 0 !important; border-left: 0 !important; }
 .notice { border-style: dashed; }
-.chip-warn { color: var(--warn); border-color: rgba(227, 179, 65, 0.3); background: rgba(227, 179, 65, 0.06); }
+.chip-warn { color: var(--warn); border-color: rgba(245, 158, 11, 0.3); background: rgba(245, 158, 11, 0.06); }
 .crumbs-inline { margin-bottom: var(--s24); }
 .crumbs-inline a:hover { color: var(--cloud); }
 
@@ -957,7 +967,7 @@ a.insight:hover { background: rgba(63, 64, 65, 0.25); }
 .ind-foot { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s12); margin-top: var(--s16); flex-wrap: wrap; }
 .ind-foot .ind-details { margin-top: 0; flex: 1 1 100%; order: 2; }
 .ind-foot > .btn { margin-left: auto; }
-.ind-table .is-focus { color: var(--cloud); background: rgba(0, 179, 221, 0.06); }
+.ind-table .is-focus { color: var(--cloud); background: rgba(91, 138, 255, 0.06); }
 .ind-table th.is-focus { color: var(--cyan-signal); }
 .series-toggles { display: flex; flex-wrap: wrap; gap: 6px; margin: -8px 0 var(--s20); }
 .toggle { font-size: 12px; padding: 5px 12px; border-radius: var(--r-pill); border: 1px solid var(--hairline-strong); color: var(--fog); transition: background var(--ease), color var(--ease), border-color var(--ease); }
@@ -978,7 +988,7 @@ a.insight:hover { background: rgba(63, 64, 65, 0.25); }
 .ind-group-name span { color: var(--steel); }
 .ind-group-name:hover, .ind-group-name[aria-pressed='true'] { color: var(--cloud); }
 .ind-group-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.ind-select .toggle[aria-pressed='true'] { border-color: var(--cyan-signal); background: rgba(0, 179, 221, 0.1); color: var(--pure); }
+.ind-select .toggle[aria-pressed='true'] { border-color: var(--cyan-signal); background: rgba(91, 138, 255, 0.1); color: var(--pure); }
 .ind-theme { grid-column: 1 / -1; margin: var(--s24) 0 calc(-1 * var(--s8)); padding-bottom: var(--s12); border-bottom: 1px solid var(--hairline); color: var(--silver); }
 .ind-theme:first-child { margin-top: 0; }
 @media (max-width: 1024px) {
@@ -986,7 +996,7 @@ a.insight:hover { background: rgba(63, 64, 65, 0.25); }
   .ind-group + .ind-group { border-left: 0; padding-left: 0; border-top: 1px solid var(--hairline); padding-top: var(--s16); }
 }
 /* Linha de média nos gráficos de indicador */
-.avg-line { position: absolute; left: 0; right: 0; border-top: 1px dashed rgba(0, 179, 221, 0.55); pointer-events: none; }
+.avg-line { position: absolute; left: 0; right: 0; border-top: 1px dashed rgba(91, 138, 255, 0.55); pointer-events: none; }
 .avg-line span { position: absolute; right: 0; bottom: 4px; font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--cyan-signal); background: var(--obsidian); padding: 0 4px; }
 .legend i.dash.avg { border-top-color: var(--cyan-signal); }
 .ind-table .is-avg { color: var(--cyan-signal); }
@@ -1039,7 +1049,7 @@ a.insight:hover { background: rgba(63, 64, 65, 0.25); }
 }
 .dd-mono .dd-opt { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
 .dd-opt:hover, .dd-opt:focus-visible { background: rgba(255, 255, 255, 0.06); color: var(--cloud); outline: none; }
-.dd-opt[aria-selected='true'] { color: var(--pure); background: rgba(0, 179, 221, 0.1); }
+.dd-opt[aria-selected='true'] { color: var(--pure); background: rgba(91, 138, 255, 0.1); }
 .dd-opt[hidden] { display: none; }
 .dd-opt:disabled { opacity: 0.35; }
 .dd-check { width: 14px; height: 14px; flex: none; stroke: var(--cyan-signal); fill: none; stroke-width: 2; visibility: hidden; }
@@ -1051,7 +1061,7 @@ a.insight:hover { background: rgba(63, 64, 65, 0.25); }
 /* ------------------------------------------------------------------ */
 /* Seletor: modo "Vários meses"                                        */
 /* ------------------------------------------------------------------ */
-.pp-tag.is-multi { background: rgba(0, 179, 221, 0.14); color: var(--cyan-signal); }
+.pp-tag.is-multi { background: rgba(91, 138, 255, 0.14); color: var(--cyan-signal); }
 .pp-multi {
   display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 10px; align-items: center;
   padding: 8px 10px; border-radius: 10px; border: 1px solid var(--hairline); text-align: left; color: var(--cloud); font-size: 13px;
@@ -1061,8 +1071,8 @@ a.insight:hover { background: rgba(63, 64, 65, 0.25); }
 .pp-multi:hover { border-color: var(--hairline-strong); background: rgba(255, 255, 255, 0.03); }
 .pp-switch { grid-row: 1 / span 2; position: relative; width: 30px; height: 18px; border-radius: 9px; background: var(--graphite); transition: background var(--ease); }
 .pp-switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--silver); transition: transform var(--ease), background var(--ease); }
-.pp-multi[aria-pressed='true'] { border-color: rgba(0, 179, 221, 0.45); }
-.pp-multi[aria-pressed='true'] .pp-switch { background: rgba(0, 179, 221, 0.35); }
+.pp-multi[aria-pressed='true'] { border-color: rgba(91, 138, 255, 0.45); }
+.pp-multi[aria-pressed='true'] .pp-switch { background: rgba(91, 138, 255, 0.35); }
 .pp-multi[aria-pressed='true'] .pp-switch::after { transform: translateX(12px); background: var(--cyan-signal); }
 /* Caixinha de marcação nas células do modo múltiplo */
 .pp-months.is-multi .pp-cell { flex-direction: row; gap: 8px; }
@@ -1072,7 +1082,7 @@ a.insight:hover { background: rgba(63, 64, 65, 0.25); }
 .pp-foot-multi { flex-direction: column; align-items: stretch; gap: 10px; }
 .pp-selsum { display: flex; align-items: center; justify-content: space-between; min-height: 28px; }
 .pp-selchips { display: flex; flex-wrap: wrap; gap: 4px; }
-.pp-chip { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; padding: 3px 7px; border-radius: 5px; background: rgba(0, 179, 221, 0.1); color: var(--cyan-signal); }
+.pp-chip { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; padding: 3px 7px; border-radius: 5px; background: rgba(91, 138, 255, 0.1); color: var(--cyan-signal); }
 .pp-help { font-size: 12px; color: var(--fog); }
 .pp-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .pp-actions .btn { justify-content: center; }
@@ -1082,11 +1092,11 @@ a.insight:hover { background: rgba(63, 64, 65, 0.25); }
 /* Comparar meses                                                      */
 /* ------------------------------------------------------------------ */
 .cmp-months { display: flex; flex-wrap: wrap; gap: 6px; margin: calc(-1 * var(--s16)) 0 var(--s8); }
-.cmp-chip { display: inline-flex; align-items: center; gap: 8px; padding: 5px 6px 5px 12px; border-radius: var(--r-pill); border: 1px solid rgba(0, 179, 221, 0.4); background: rgba(0, 179, 221, 0.08); color: var(--cloud); font-size: 12px; }
+.cmp-chip { display: inline-flex; align-items: center; gap: 8px; padding: 5px 6px 5px 12px; border-radius: var(--r-pill); border: 1px solid rgba(91, 138, 255, 0.4); background: rgba(91, 138, 255, 0.08); color: var(--cloud); font-size: 12px; }
 .cmp-chip a { width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; color: var(--fog); font-size: 14px; line-height: 1; transition: background var(--ease), color var(--ease); }
 .cmp-chip a:hover { background: rgba(255, 255, 255, 0.1); color: var(--pure); }
 .cmp-table th.is-joint { color: var(--cyan-signal); }
-.cmp-table td.is-joint { background: rgba(0, 179, 221, 0.05); }
+.cmp-table td.is-joint { background: rgba(91, 138, 255, 0.05); }
 .cmp-table td.is-max { color: var(--pure); }
 .cmp-table td.cmp-delta { color: var(--cloud); white-space: nowrap; }
 .cmp-table td { white-space: nowrap; }
@@ -1104,8 +1114,8 @@ a.insight:hover { background: rgba(63, 64, 65, 0.25); }
 .seg-unit { flex: none; }
 .seg-unit button { min-width: 38px; }
 /* Sair da análise de vários meses (no lugar da seta "próximo") */
-.pp-exit { color: var(--cyan-signal); border-color: rgba(0, 179, 221, 0.4); }
-.pp-exit:hover { background: rgba(0, 179, 221, 0.1) !important; color: var(--pure) !important; }
+.pp-exit { color: var(--cyan-signal); border-color: rgba(91, 138, 255, 0.4); }
+.pp-exit:hover { background: rgba(91, 138, 255, 0.1) !important; color: var(--pure) !important; }
 
 /* ------------------------------------------------------------------ */
 /* Confirmação (UI.confirm) — substitui o window.confirm do navegador  */
@@ -1124,11 +1134,11 @@ a.insight:hover { background: rgba(63, 64, 65, 0.25); }
 .confirm-layer.show .confirm { opacity: 1; transform: none; }
 .confirm .h3 { font-family: var(--font-display); font-size: 24px; line-height: 1.15; }
 .confirm .body-sm { color: var(--silver); line-height: 1.55; }
-.confirm-icon { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; margin-bottom: 6px; background: rgba(239, 100, 97, 0.12); }
+.confirm-icon { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; margin-bottom: 6px; background: rgba(239, 68, 68, 0.12); }
 .confirm-icon svg { width: 20px; height: 20px; stroke: var(--over); fill: none; stroke-width: 1.6; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: var(--s16); }
 .btn-danger { background: var(--over); color: var(--void); border: 1px solid var(--over); }
-.btn-danger:hover { background: #f37f7c; border-color: #f37f7c; }
+.btn-danger:hover { background: #f87171; border-color: #f87171; }
 @media (max-width: 480px) {
   .confirm-actions { flex-direction: column-reverse; }
   .confirm-actions .btn { width: 100%; justify-content: center; }
@@ -1143,3 +1153,218 @@ a.insight:hover { background: rgba(63, 64, 65, 0.25); }
 .embed .sidebar,
 .embed .topbar .menu-btn { display: none !important; }
 .embed .main { margin-left: 0; }
+
+/* ================================================================== */
+/* Manual da marca da Plataforma Empresa JR                            */
+/* ------------------------------------------------------------------ */
+/* Camada final que alinha o painel ao visual da plataforma (Next.js + */
+/* Tailwind). Referência: PainelEstrategicoSection / AdminPaineis.     */
+/*  - Poppins em tudo; títulos e números em negrito (font-bold).       */
+/*  - Fundo #00205e, cards #010d26 com borda white/10, rounded-xl.     */
+/*  - Ação/seleção em #0126fb; destaque de texto/ícone em #5b8aff.     */
+/*  - Rótulos em caixa normal, cinza (gray-400/500), sem tracking.     */
+/* NOTA: fica no fim do arquivo de propósito — sobrescreve o design    */
+/* antigo sem reescrever cada componente (menos risco de regressão).   */
+/* ================================================================== */
+
+body { font-size: 14px; color: var(--ash); }
+::selection { background: rgba(1, 38, 251, 0.45); }
+:focus-visible { outline-color: var(--brand-blue-soft); }
+* { scrollbar-color: var(--brand-blue) transparent; }
+
+/* --- Tipografia: rótulos em caixa normal, como "text-[10px] text-gray-500" */
+.mono, .label, .badge, .chip, .seg button, .legend span, .t th, .pp-tag, .pp-cell span,
+.bars .xl, .bars .grid-y span, .line-chart .xl, .line-chart .gl span, .hero-scale span,
+.delta, .sync, .nav-count, .brand-sub, .cmp-table .cmp-group td, .avg-line span, .pp-chip,
+.pp-multi span, .dd-mono, .dd-mono .dd-opt, .ind-select .toggle-all, .tx .d, .spend .rk,
+.select-mono {
+  text-transform: none;
+  letter-spacing: 0;
+}
+.mono, .label { font-size: 12px; color: var(--fog); }
+.label-strong, .section-head .label { color: var(--ash); }
+.t th { font-size: 12px; font-weight: 500; color: var(--ash); }
+.badge, .chip { font-size: 11px; font-weight: 500; }
+
+/* Títulos e números: Poppins bold, em escala menor que o serif antigo */
+.display, .h1, .h2 { font-weight: 700; letter-spacing: -0.01em; line-height: 1.1; color: var(--pure); }
+.h1 { font-size: clamp(24px, 2.4vw, 30px); }
+.h2 { font-size: 20px; }
+.h3 { font-size: 16px; font-weight: 600; }
+.lead { font-size: 14px; font-weight: 400; color: var(--ash); }
+.hero-figure .display { font-size: clamp(40px, 5vw, 60px); }
+.stat .value, .stat-strip .value { font-size: 24px; font-weight: 700; }
+.cmp-summary .value { font-size: clamp(20px, 2vw, 26px); font-weight: 700; }
+.ledger-name { font-size: 17px; font-weight: 600; }
+.ledger-pct { font-size: 22px; font-weight: 700; }
+.tree-head .nm { font-size: 16px; font-weight: 600; }
+.area-name { font-size: 28px; font-weight: 700; }
+.area-pct .display { font-size: 44px; }
+.insight .big { font-size: 24px; font-weight: 700; }
+.spend .r { font-size: 16px; font-weight: 600; }
+.kv .v.big, .tx-total .display { font-size: 22px; font-weight: 700; }
+.result-sum .display { font-size: 28px; }
+.ind-value { font-size: 32px; }
+.builder-total .display { font-size: 24px; }
+.donut-center .display { font-size: 20px !important; }
+.pp-year-n { font-size: 20px; font-weight: 700; }
+.pp-quarters .pp-cell b, .pp-years .pp-cell b { font-size: 18px; font-weight: 700; }
+.tip .tt { font-size: 14px; font-weight: 600; }
+.confirm .h3 { font-size: 18px; font-weight: 700; }
+.hero-caption strong, .ledger-vals strong, .compare .delta b { font-weight: 600; }
+
+/* --- Layout: ritmo mais denso, como "space-y-6" da plataforma */
+.page { padding: var(--s32) var(--s32) var(--s60); max-width: 1400px; }
+.page-head { margin-bottom: var(--s32); }
+.page-head .label { margin-bottom: var(--s8); }
+.page-head .lead { margin-top: var(--s8); }
+.section { margin-top: var(--s48); }
+.section-head { margin-bottom: var(--s16); }
+.section-head .h2 { margin-top: var(--s4); }
+
+/* --- Superfícies: cards #010d26 com borda white/10 */
+.panel, .hero-main, .analysis, .insight, .ind-select { background: var(--abyss); border-color: rgba(255, 255, 255, 0.1); }
+.panel { padding: var(--s24); }
+.hero-main { padding: var(--s32); }
+.card { background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); }
+.stats { background: var(--abyss); border-color: rgba(255, 255, 255, 0.1); }
+a.insight:hover { background: #02143a; border-color: rgba(1, 38, 251, 0.4); }
+.feature-iris { background: linear-gradient(135deg, rgba(1, 38, 251, 0.35), rgba(1, 38, 251, 0.12)); border: 1px solid rgba(1, 38, 251, 0.35); }
+
+/* Bloco de destaque (síntese da CMP): no lugar do cinza-claro invertido, um
+   card azul da marca — chama atenção sem quebrar o tema escuro da plataforma */
+.inverted { background: linear-gradient(135deg, #0126fb 0%, #0a1fa8 100%); color: var(--pure); border: 1px solid rgba(91, 138, 255, 0.4); }
+.inverted .label { color: rgba(255, 255, 255, 0.75); }
+.inverted .display, .inverted .h2 { color: var(--pure); }
+.inverted .lead, .inverted .body-sm, .inverted p { color: rgba(255, 255, 255, 0.85); }
+
+/* Popovers, drawer e modais: mesmo fundo dos SelectContent (bg-[#010d26]) */
+.drawer, .modal, .confirm, .pp-pop, .dd-pop { background: var(--abyss); border-color: rgba(255, 255, 255, 0.1); }
+.tip { background: var(--abyss); border-color: rgba(255, 255, 255, 0.12); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); }
+.scrim, .confirm-scrim { background: rgba(0, 8, 30, 0.7); }
+.cmp-table td:first-child, .cmp-table th:first-child { background: var(--abyss); }
+.avg-line span { background: var(--abyss); }
+.line-chart .dot { border-color: var(--abyss); }
+.pp-cell[aria-pressed='true'] .pp-box { box-shadow: inset 0 0 0 2px var(--abyss); }
+
+/* Barra superior: só o seletor de período e o caminho, no tom do fundo */
+.topbar { background: rgba(0, 32, 94, 0.88); border-bottom-color: rgba(255, 255, 255, 0.08); padding: var(--s12) var(--s32); }
+.crumbs .sep { color: var(--fog); }
+
+/* --- Botões: primário azul da marca, ghost como o Button variant="ghost" */
+.btn { font-weight: 500; font-size: 13px; }
+.btn-primary { background: var(--brand-blue); color: var(--pure); }
+.btn-primary:hover { background: #1f3dff; }
+.btn-ghost { border-color: rgba(255, 255, 255, 0.1); background: rgba(255, 255, 255, 0.05); color: var(--pure); }
+.btn-ghost:hover { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.2); }
+.btn-quiet { color: var(--ash); }
+.btn-quiet:hover { color: var(--pure); background: rgba(255, 255, 255, 0.1); }
+.btn-danger { background: var(--over); color: var(--pure); border-color: var(--over); }
+
+/* Segmented control = barra de filtros (bg-white/5 + ativo #0126fb) */
+.seg { background: rgba(255, 255, 255, 0.05); border-color: rgba(255, 255, 255, 0.1); border-radius: 8px; }
+.seg button { font-size: 11px; font-weight: 500; color: var(--ash); border-radius: 6px; }
+.seg button:hover { color: var(--pure); background: rgba(255, 255, 255, 0.1); }
+.seg button[aria-pressed='true'] { background: var(--brand-blue); color: var(--pure); }
+
+/* Seletor de centros = TabsList da plataforma */
+.center-tabs { padding: 4px; gap: 4px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 8px; width: fit-content; max-width: 100%; margin-bottom: var(--s32); }
+.center-tabs a { border-radius: 6px; font-size: 12px; font-weight: 500; color: var(--ash); padding: 6px 12px; border: 0; }
+.center-tabs a:hover { color: var(--pure); background: rgba(255, 255, 255, 0.1); }
+.center-tabs a[aria-current='page'] { background: var(--brand-blue); color: var(--pure); }
+
+/* Toggles e chips de seleção */
+.toggle { border-color: rgba(255, 255, 255, 0.1); color: var(--ash); }
+.toggle:hover { color: var(--pure); background: rgba(255, 255, 255, 0.05); }
+.toggle[aria-pressed='true'], .ind-select .toggle[aria-pressed='true'] { background: rgba(1, 38, 251, 0.2); border-color: var(--brand-blue); color: var(--pure); }
+.chip { background: rgba(255, 255, 255, 0.05); border-color: rgba(255, 255, 255, 0.1); color: var(--silver); }
+.cmp-chip { border-color: rgba(1, 38, 251, 0.5); background: rgba(1, 38, 251, 0.15); }
+
+/* Inputs e selects = SelectTrigger (bg-white/5 border-white/10) */
+.select, .input, .dd-btn, .pp-trigger, .dd-search input { background: rgba(255, 255, 255, 0.05); border-color: rgba(255, 255, 255, 0.1); color: var(--pure); }
+.select:hover, .input:hover, .dd-btn:hover:not(:disabled), .dd-btn[aria-expanded='true'],
+.pp-trigger:hover, .pp-trigger[aria-expanded='true'] { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.2); }
+.select:focus, .input:focus, .dd-search input:focus { border-color: var(--brand-blue); box-shadow: 0 0 0 3px rgba(1, 38, 251, 0.25); }
+.select option { background: var(--abyss); }
+.pp-tag { background: rgba(1, 38, 251, 0.2); color: var(--brand-blue-soft); font-weight: 600; }
+.pp-step { border-color: rgba(255, 255, 255, 0.1); background: rgba(255, 255, 255, 0.05); color: var(--ash); }
+.pp-cell[aria-pressed='true'] { background: rgba(1, 38, 251, 0.25); border-color: var(--brand-blue); }
+.pp-cell[aria-pressed='true'] span { color: var(--brand-blue-soft); }
+.dd-opt[aria-selected='true'] { background: rgba(1, 38, 251, 0.2); }
+.dd-check { stroke: var(--brand-blue-soft); }
+
+/* --- Dados: barras e progresso com o farol da plataforma */
+.bar { background: rgba(255, 255, 255, 0.06); }
+.bar .fill { background: var(--brand-blue); }
+.bar .fill.tone-ok { background: var(--ok); }
+.bar .fill.tone-idle { background: var(--fog); }
+.bar .mark { background: var(--pure); }
+.bars .col { border-radius: 6px 6px 0 0; }
+.bars .col.realized { background: var(--brand-blue); }
+.bars .group:hover, .bars .group.is-hl { background: rgba(255, 255, 255, 0.04); }
+.legend span { font-size: 11px; color: var(--ash); }
+.share-row .p { font-weight: 600; }
+
+/* Badges = <Badge variant="outline"> com fundo tingido do farol */
+.badge { padding: 2px 9px 2px 7px; background: rgba(255, 255, 255, 0.05); border-color: rgba(255, 255, 255, 0.1); }
+.badge.tone-ok { background: rgba(16, 185, 129, 0.1); border-color: rgba(16, 185, 129, 0.25); }
+.badge.tone-warn { background: rgba(245, 158, 11, 0.1); border-color: rgba(245, 158, 11, 0.25); }
+.badge.tone-limit { background: rgba(249, 115, 22, 0.1); border-color: rgba(249, 115, 22, 0.25); }
+.badge.tone-over { background: rgba(239, 68, 68, 0.1); border-color: rgba(239, 68, 68, 0.25); }
+.tone-ok { color: #34d399; }      /* emerald-400: texto legível no navy */
+.tone-warn { color: #fbbf24; }    /* amber-400 */
+.tone-limit { color: #fb923c; }   /* orange-400 */
+.tone-over { color: #f87171; }    /* red-400 */
+
+/* Tabelas e listas: hover white/5 com cantos arredondados */
+.t td { border-bottom-color: rgba(255, 255, 255, 0.06); }
+.t th { border-bottom-color: rgba(255, 255, 255, 0.1); }
+.ind-table .is-focus { background: rgba(1, 38, 251, 0.12); }
+
+/* Toast no estilo dos avisos da plataforma */
+.toast { background: var(--abyss); color: var(--pure); border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4); border-radius: 10px; }
+
+/* Ícone de confirmação e ponto de "agora" */
+.confirm-icon { background: rgba(239, 68, 68, 0.12); }
+.source-dot.ai::before { background: var(--iris-gleam); }
+
+/* --- Navegação do modo autônomo (fora da plataforma) = sidebar da plataforma */
+.sidebar { background: #010d26; border-right-color: rgba(255, 255, 255, 0.08); }
+.brand-mark { background: var(--brand-yellow); color: #00205e; font-family: var(--font-sans); font-weight: 700; font-size: 14px; }
+.brand-name { font-weight: 600; }
+.nav a { color: var(--silver); font-size: 13px; }
+.nav a:hover { background: rgba(255, 255, 255, 0.1); color: var(--pure); }
+.nav a[aria-current='page'] { background: var(--brand-blue); color: var(--pure); }
+.nav a[aria-current='page']::before { display: none; }
+.avatar { background: var(--brand-blue); color: var(--pure); font-family: var(--font-sans); font-weight: 600; }
+
+/* --- Embutido na plataforma: a plataforma já mostra título e sub-abas, */
+/* então o painel encolhe o próprio cabeçalho e some com o caminho.      */
+.embed body { background: var(--obsidian); }
+.embed .topbar { position: static; background: transparent; border-bottom: 0; padding: 0 0 var(--s16); min-height: 0; justify-content: flex-end; }
+.embed .topbar .crumbs { display: none; }
+/* NOTA: 16px nas laterais compensam as margens negativas de .ledger-row,
+   .alert, .spend e .table-wrap (sem isso surge rolagem horizontal no iframe). */
+.embed .page { padding: 0 var(--s16) var(--s40); max-width: none; }
+.embed .topbar { padding-left: var(--s16); padding-right: var(--s16); }
+.embed body { overflow-x: hidden; }
+.embed .page-head { margin-bottom: var(--s24); }
+.embed .h1 { font-size: 22px; }
+
+/* NOTA: as regras acima vêm depois dos @media originais e ganhariam deles;
+   por isso o responsivo da camada de marca é repetido aqui no fim. */
+@media (max-width: 1024px) {
+  .topbar { padding: var(--s12) var(--s24); }
+  .page { padding: var(--s24) var(--s24) var(--s48); }
+}
+@media (max-width: 760px) {
+  .topbar { padding: var(--s8) var(--s16); }
+  .page { padding: var(--s20) var(--s16) var(--s40); }
+  .panel { padding: var(--s16); }
+  .hero-main { padding: var(--s20); }
+  .hero-figure .display { font-size: 40px; }
+  .area-name { font-size: 24px; }
+  .area-pct .display { font-size: 36px; }
+  .embed .topbar { padding: 0 var(--s12) var(--s12); }
+  .embed .page { padding: 0 var(--s12) var(--s32); }
+}

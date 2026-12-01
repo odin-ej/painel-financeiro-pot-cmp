@@ -833,8 +833,8 @@
           </div>
           <div class="inverted" style="display:flex;flex-direction:column;justify-content:space-between;gap:24px">
             <span class="label">Síntese</span>
-            <p class="h2" style="font-size:34px;line-height:1.05">${esc(sintese)}</p>
-            <p style="font-size:15px;line-height:1.55;color:rgba(0,0,0,.72)">${sinteseSub}</p>
+            <p class="h2" style="font-size:26px;line-height:1.15">${esc(sintese)}</p>
+            <p style="font-size:14px;line-height:1.55;color:rgba(255,255,255,.85)">${sinteseSub}</p>
           </div>
         </div>
       </section>
