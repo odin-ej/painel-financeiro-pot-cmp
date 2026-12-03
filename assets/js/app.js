@@ -7,7 +7,9 @@
  *   #/centros              Índice de centros de custo
  *   #/centros/:id?cat=     Dashboard do centro (cat abre o drawer da categoria)
  *   #/pot                  Planejamento Orçamentário (consulta)
- *   #/cmp/:AAAA-MM         Carta Mensal de Planejamento (consulta)
+ *   #/cmp                  Carta de Planejamento do período global (consulta)
+ *   #/cmp/gerar            Gerar CMP com IA a partir de um pedido (protótipo)
+ *   #/cmp/:AAAA-MM         Link antigo: escolhe o mês no período global e abre #/cmp
  *   #/comparar?m=…         Comparar meses
  *   #/indicadores          Indicadores financeiros (aba Operações)
  *   #/lancamentos?q=&centro=&cat=   Lançamentos (filtros pré-aplicados por URL)
@@ -15,7 +17,8 @@
  *  Área "Gerenciar POT" (escreve na planilha via Apps Script):
  *   #/gerenciar/pot        Itens do POT com edição
  *   #/gerenciar/construir?q=AAAA-T   Construtor do orçamento
- *   #/gerenciar/cmp/:AAAA-MM   Análises da CMP (escrita)
+ *   #/gerenciar/cmp        Análises da CMP do período global (escrita)
+ *   #/gerenciar/cmp/ia     Gestor de IA: cartas e análises, inclusive comparativas (protótipo)
  *   #/configuracoes        Apps Script e chave de acesso
  *
  * Expõe window.App = { sync, reload } para as telas.
@@ -407,21 +410,33 @@
     if (parts[0] === 'pot' && parts[1] === 'construir') { location.replace(`#/gerenciar/construir${location.hash.includes('?') ? '?' + location.hash.split('?')[1] : ''}`); return; }
     // ?p=<chave> na URL define o período (links da comparação e links compartilhados)
     if (query.p) { const q = F.parsePeriodKey(query.p); if (q && hasData(q)) { rememberSingle(); state.period = q; save(); } }
-    const ctx ={ state, save, render, setPeriod };
     const [a, b] = parts;
+    // A CMP segue o período global (o mesmo da Visão Geral e das outras abas).
+    // Links antigos com mês na rota (#/cmp/2026-12, #/gerenciar/cmp/2026-12)
+    // viram "escolher esse mês no período global" e caem na rota sem mês.
+    // NOTA: sem isso o mês da URL sobrescreveria o período a cada redesenho.
+    const cmpMes = a === 'cmp' ? b : a === 'gerenciar' && b === 'cmp' ? parts[2] : null;
+    if (cmpMes && /^\d{4}-\d{2}$/.test(cmpMes)) {
+      if (F.dataMonths.includes(cmpMes)) { rememberSingle(); state.period = F.customPeriod([cmpMes]); save(); }
+      location.replace(a === 'cmp' ? '#/cmp' : '#/gerenciar/cmp');
+      return;
+    }
+    const ctx = { state, save, render, setPeriod };
     let page, navKey;
     if (!a || a === 'visao-geral') { page = P.overview(ctx); navKey = 'overview'; }
     else if (a === 'centros' && !b) { page = P.centersIndex(ctx); navKey = 'centers'; }
     else if (a === 'centros') { page = P.centerPage(ctx, b); navKey = 'centers'; }
     // Área "Gerenciar POT": mesmas telas, com edição (ver Pages › gestao())
     else if (a === 'gerenciar' && b === 'construir') { page = P.builderPage(ctx, query); navKey = 'builder'; }
-    else if (a === 'gerenciar' && b === 'cmp') { page = P.cmpPage(ctx, parts[2]); navKey = 'g-cmp'; }
+    else if (a === 'gerenciar' && b === 'cmp' && parts[2] === 'ia') { page = P.aiStudioPage(ctx); navKey = 'g-cmp'; }
+    else if (a === 'gerenciar' && b === 'cmp') { page = P.cmpPage(ctx); navKey = 'g-cmp'; }
     else if (a === 'gerenciar') {
       page = P.potPage(ctx); navKey = 'g-pot';
       page = { ...page, title: 'Itens do POT', crumbs: [['Gerenciar POT', '#/gerenciar/pot'], ['Itens do POT']] };
     }
     else if (a === 'pot') { page = P.potPage(ctx); navKey = 'pot'; }
-    else if (a === 'cmp') { page = P.cmpPage(ctx, b); navKey = 'cmp'; }
+    else if (a === 'cmp' && b === 'gerar') { page = P.cmpGeneratePage(ctx); navKey = 'cmp'; }
+    else if (a === 'cmp') { page = P.cmpPage(ctx); navKey = 'cmp'; }
     else if (a === 'comparar') { page = P.comparePage(ctx, query); navKey = 'compare'; }
     else if (a === 'indicadores') { page = P.indicatorsPage(ctx, b, query); navKey = 'ind'; }
     else if (a === 'lancamentos') { page = P.txPage(ctx, query); navKey = 'tx'; }

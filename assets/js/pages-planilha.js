@@ -463,11 +463,33 @@
     return e;
   }
 
+  /**
+   * Construtor do orçamento de um trimestre.
+   *
+   * Query da rota:
+   *  - q  → trimestre sendo montado ("2027-1"; padrão: próximo trimestre);
+   *  - de → trimestre usado como modelo na cópia e como base do resumo
+   *         ("2026-1"; padrão: trimestre anterior). Qualquer trimestre com
+   *         itens na planilha pode ser escolhido em "Copiar de".
+   *
+   * @param {Object} ctx
+   * @param {{q?:string, de?:string}} query
+   */
   function builderPage(ctx, query) {
     const now = { kind: 'quarter', year: F.D.meta.year, quarter: F.D.meta.currentQuarter };
     // Padrão: próximo trimestre — o POT é montado antes de o trimestre começar
     const q = parseQ(query.q) || shiftQ(now, 1);
-    const prevQ = shiftQ(q, -1);
+    // Trimestres que podem servir de modelo: todos com itens planejados na
+    // planilha (exceto o próprio), do mais recente ao mais antigo.
+    const sourceQs = [...new Set(F.D.items.map((i) => `${i.month.slice(0, 4)}-${Math.ceil(Number(i.month.slice(5)) / 3)}`))]
+      .map(parseQ).filter((x) => x && qKey(x) !== qKey(q))
+      .sort((x, y) => (y.year * 4 + y.quarter) - (x.year * 4 + x.quarter));
+    // Base de cópia e de comparação: ?de= na URL, senão o trimestre anterior
+    // (ou o mais recente com itens, se o anterior estiver vazio).
+    const wanted = parseQ(query.de);
+    const prevQ = (wanted && sourceQs.some((x) => qKey(x) === qKey(wanted)) && wanted)
+      || sourceQs.find((x) => qKey(x) === qKey(shiftQ(q, -1)))
+      || sourceQs[0] || shiftQ(q, -1);
     const months = F.periodMonths(q);
     const drafts = readDrafts();
     let rows = drafts[qKey(q)] || [];
@@ -495,7 +517,11 @@
 
       <section class="section" aria-labelledby="sec-draft">
         ${sectionHead('Rascunho', `<span id="sec-draft">Itens a enviar</span>`,
-          `<button class="btn btn-ghost btn-sm" id="b-copy">${I('copy')} Copiar ${esc(F.periodLabel(prevQ))}</button>
+          `<div class="copy-from">
+             <span class="label">Copiar de</span>
+             ${U.select('b-src', sourceQs.length ? sourceQs.map((x) => ({ value: qKey(x), label: `${F.periodLabel(x)} · ${F.aggregate(x).items.length} itens` })) : [{ value: '', label: 'Nenhum trimestre com itens' }], qKey(prevQ), { label: 'Trimestre de origem da cópia' })}
+             <button class="btn btn-ghost btn-sm" id="b-copy"${sourceQs.length ? '' : ' disabled'}>${I('copy')} Copiar itens</button>
+           </div>
            <button class="btn btn-quiet btn-sm" id="b-clear">${I('trash')} Limpar rascunho</button>`)}
         <div class="table-wrap"><table class="t builder" id="b-table"></table></div>
         <datalist id="b-cats">${cats.map((c) => `<option value="${esc(c.name)}">`).join('')}</datalist>
@@ -561,7 +587,7 @@
             <td><select class="select sm" data-f="obligation" aria-label="Obrigatoriedade">${opt(simple(OBRIGATORIEDADES), r.obligation, '—')}</select></td>
             <td><button class="icon-btn" data-del="${r.id}" aria-label="Remover linha">${I('close')}</button></td>
           </tr>`;
-        }).join('') : `<tr><td colspan="9"><div class="empty">Rascunho vazio. Adicione itens ou copie o ${esc(F.periodLabel(prevQ))} como ponto de partida.</div></td></tr>`}</tbody>`;
+        }).join('') : `<tr><td colspan="9"><div class="empty">Rascunho vazio. Adicione itens ou escolha um trimestre em “Copiar de” como ponto de partida.</div></td></tr>`}</tbody>`;
       updateTotals(view);
     }
 
@@ -634,6 +660,10 @@
       mount(view) {
         renderDraft(view);
         view.querySelector('#bq').addEventListener('change', (e) => { location.hash = `#/gerenciar/construir?q=${e.target.value}`; });
+        // Trocar a origem recarrega a tela com ?de=: o resumo passa a comparar com ela
+        view.querySelector('#b-src').addEventListener('change', (e) => {
+          if (e.target.value) location.hash = `#/gerenciar/construir?q=${qKey(q)}&de=${e.target.value}`;
+        });
         view.querySelector('#b-add').addEventListener('click', () => {
           const last = rows[rows.length - 1];
           rows.push(blankRow(q, last ? { month: last.month, center: last.center } : {}));
@@ -706,19 +736,64 @@
     const st = window.App.sync.status || {};
     const q = F.D.meta.quality || {};
     const L = F.LIMIARES;
-    const srcRow = (name, state, detail, url) => {
+    /** Selo de situação de uma fonte (ao vivo / cópia local / sem acesso / nova). */
+    const srcBadge = (state) => {
+      if (!state) return '<span class="badge tone-idle">Ainda não lida</span>';
       const tone = state === 'live' ? 'ok' : state === 'cache' ? 'warn' : 'over';
       const label = state === 'live' ? 'Ao vivo' : state === 'cache' ? 'Cópia local' : 'Sem acesso';
-      return `<div class="settings-row"><div><div class="text-cloud">${name}</div><div class="body-sm">${detail}</div></div>
-        <div style="display:flex;gap:8px;align-items:center"><span class="badge tone-${tone}">${label}</span><a class="icon-btn" href="${url}" target="_blank" rel="noopener" aria-label="Abrir ${esc(name)}">${I('external')}</a></div></div>`;
+      return `<span class="badge tone-${tone}">${label}</span>`;
     };
+    /**
+     * Linha editável de um Painel de Bordo (ano + link + aba).
+     * @param {{ano:number, spreadsheetId:string, gid:string}} x - fonte salva (campos vazios = linha nova)
+     * @param {Object} [s] - situação da última leitura (status.indSheets)
+     */
+    const anoRow = (x, s) => `<div class="src-ano" data-ano-row>
+        <label><span class="label">Ano</span><input class="input" name="ano" inputmode="numeric" maxlength="4" value="${esc(x.ano || '')}" placeholder="2027"></label>
+        <label class="src-link"><span class="label">Link da aba Operações</span><input class="input" name="link" value="${x.spreadsheetId ? esc(S.editUrl(x.spreadsheetId, x.gid)) : ''}" placeholder="https://docs.google.com/spreadsheets/d/…/edit#gid=…" autocomplete="off" spellcheck="false"></label>
+        <label class="src-gid"><span class="label">Aba (gid)</span><input class="input" name="gid" inputmode="numeric" value="${esc(x.gid || '')}"></label>
+        <div class="src-ano-status">${srcBadge(s && s.state)}${s && s.state !== 'error' ? `<span class="label">${s.blocks || 0} blocos</span>` : s ? `<span class="label" title="${esc(s.error || '')}">${s.code === 'denied' || s.code === 'network' ? 'Compartilhe por link' : 'Erro na leitura'}</span>` : ''}</div>
+        <button type="button" class="icon-btn" data-del-ano aria-label="Remover Painel de Bordo ${esc(x.ano || '')}">${I('trash')}</button>
+      </div>`;
+    const fontes = S.fontes();
+    const indSt = st.indSheets || [];
     const html = `
-      ${pageHead('Configurações', 'Configurações', 'Conexão com as planilhas, escrita pelo painel e parâmetros dos cálculos.')}
-      <section aria-labelledby="sec-conn">
-        ${sectionHead('Conexão com as planilhas', `<span id="sec-conn">Fontes de dados</span>`, `<button class="btn btn-ghost btn-sm" data-reload>${I('refresh')} Atualizar agora</button>`)}
+      ${pageHead('Configurações', 'Configurações', 'Planilhas conectadas, escrita pelo painel e parâmetros dos cálculos.')}
+      <section aria-labelledby="sec-fontes">
+        ${sectionHead('Planilhas conectadas', `<span id="sec-fontes">Adicionar e atualizar planilhas</span>`,
+          `<button class="btn btn-ghost btn-sm" data-reload>${I('refresh')} Ler de novo</button>`)}
+        <p class="body-sm" style="max-width:760px;margin-bottom:var(--s20)">Cole o link da aba copiado da barra de endereço do Google Sheets — o painel identifica a planilha e a aba (<span class="text-cloud">#gid=</span>) sozinho. As planilhas precisam estar compartilhadas como <span class="text-cloud">Qualquer pessoa com o link — Leitor</span>.</p>
+        <form id="src-form" novalidate>
+          <div class="src-card panel">
+            <div class="src-card-head"><div><span class="label">POT</span><h3 class="h3">Planilha do POT</h3></div>
+              <div class="src-status">${srcBadge(st.pot)}<a class="icon-btn" href="${esc(CFG.pot.url)}" target="_blank" rel="noopener" aria-label="Abrir planilha do POT">${I('external')}</a></div></div>
+            <p class="body-sm">${st.pot === 'live' ? `${q.linhas || 0} linhas lidas · ${F.D.items.length} itens planejados · ${F.D.transactions.length} lançamentos · atualizado ${stamp(st.loadedAt)}` : `Exibindo cópia de ${stamp(st.cachedAt)} · ${esc(st.potError || '')}`}</p>
+            <div class="form-grid src-grid">
+              <label class="full"><span class="label">Link da aba [GERAL]</span><input class="input" name="pot-link" value="${esc(S.editUrl(fontes.pot.spreadsheetId, fontes.pot.gidGeral))}" autocomplete="off" spellcheck="false"></label>
+              <label><span class="label">Aba [GERAL] (gid)</span><input class="input" name="pot-gid" inputmode="numeric" value="${esc(fontes.pot.gidGeral)}"></label>
+              <label><span class="label">Aba [Lista de Categorias] (gid)</span><input class="input" name="pot-cats" inputmode="numeric" value="${esc(fontes.pot.gidCategorias || '')}" placeholder="Opcional"></label>
+            </div>
+          </div>
+
+          <div class="src-card panel">
+            <div class="src-card-head"><div><span class="label">Indicadores</span><h3 class="h3">Painéis de Bordo · um por ano</h3></div>
+              <button type="button" class="btn btn-ghost btn-sm" data-add-ano>${I('plus')} Adicionar ano</button></div>
+            <p class="body-sm">Os indicadores de todos os anos são somados na aba Indicadores: o mesmo indicador continua a série de um ano para o outro. Aba lida: Operações, abaixo de “${esc(CFG.indicadores.marcador)}”.</p>
+            <div class="src-anos" id="src-anos">${fontes.indicadores.slice().sort((a, b) => b.ano - a.ano).map((x) => anoRow(x, indSt.find((s) => s.ano === x.ano))).join('')}</div>
+          </div>
+
+          <p class="body-sm" id="src-msg" role="status" style="margin-top:var(--s12)"></p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:var(--s12);align-items:center">
+            <button type="submit" class="btn btn-primary">Salvar e ler as planilhas <span class="arr">→</span></button>
+            ${S.fontesPersonalizadas() ? '<button type="button" class="btn btn-quiet" id="src-reset">Voltar ao padrão do painel</button>' : ''}
+            <span class="body-sm text-fog">Fica salvo neste navegador. Para valer para todos, atualize também o config.js.</span>
+          </div>
+        </form>
+      </section>
+
+      <section class="section" aria-labelledby="sec-conn">
+        ${sectionHead('Situação', `<span id="sec-conn">Outras fontes</span>`)}
         <div class="settings-list">
-          ${srcRow('Planilha do POT · [GERAL]', st.pot, st.pot === 'live' ? `${q.linhas || 0} linhas lidas · ${F.D.items.length} itens planejados · ${F.D.transactions.length} lançamentos · atualizado ${stamp(st.loadedAt)}` : `Exibindo cópia de ${stamp(st.cachedAt)} · ${esc(st.potError || '')}`, CFG.pot.url)}
-          ${srcRow('Planilha de indicadores · Operações', st.ind, st.ind === 'live' ? `${(window.App.sync.indicators || { blocks: [] }).blocks.length} blocos de indicadores lidos` : st.indCode === 'denied' || st.indCode === 'network' ? 'Compartilhe como “Qualquer pessoa com o link — Leitor” para o painel conseguir ler.' : esc(st.indError || ''), CFG.indicadores.url)}
           <div class="settings-row"><div><div class="text-cloud">Análises da CMP</div><div class="body-sm">${st.analyses === 'sheet' ? 'Lidas e gravadas na aba [Painel - Análises] da planilha do POT' : 'Salvas apenas neste navegador (conecte o Apps Script para compartilhar)'}</div></div><span class="badge tone-${st.analyses === 'sheet' ? 'ok' : 'idle'}">${st.analyses === 'sheet' ? 'Planilha' : 'Local'}</span></div>
           ${q.semCentro || q.ignoradas ? `<div class="settings-row"><div><div class="text-cloud">Qualidade dos dados</div><div class="body-sm">${q.semCentro ? `${q.semCentro} linhas sem centro de custo (aparecem como “Sem centro”). ` : ''}${q.ignoradas ? `${q.ignoradas} linhas sem data válida foram ignoradas.` : ''}</div></div><span class="badge tone-warn">Revisar</span></div>` : ''}
         </div>
@@ -751,6 +826,56 @@
       title: 'Configurações', crumbs: [['Configurações']], html, hidePeriod: true,
       mount(view) {
         view.querySelector('[data-reload]').addEventListener('click', () => window.App.reload(true));
+
+        // --- Planilhas conectadas -------------------------------------
+        const sf = view.querySelector('#src-form');
+        const smsg = view.querySelector('#src-msg');
+        const anos = view.querySelector('#src-anos');
+        // Colar um link com #gid= preenche a aba automaticamente
+        sf.addEventListener('input', (e) => {
+          const el = e.target;
+          if (el.name !== 'pot-link' && el.name !== 'link') return;
+          const lk = S.lerLinkPlanilha(el.value);
+          el.classList.toggle('invalid', !!el.value.trim() && !lk);
+          if (!lk || !lk.gid) return;
+          const alvo = el.name === 'pot-link' ? sf.querySelector('[name="pot-gid"]') : el.closest('[data-ano-row]').querySelector('[name="gid"]');
+          alvo.value = lk.gid;
+        });
+        view.querySelector('[data-add-ano]').addEventListener('click', () => {
+          const usados = [...anos.querySelectorAll('[name="ano"]')].map((i) => Number(i.value)).filter(Boolean);
+          const prox = usados.length ? Math.max(...usados) + 1 : new Date().getFullYear();
+          anos.insertAdjacentHTML('afterbegin', anoRow({ ano: prox, spreadsheetId: '', gid: '' }));
+          anos.querySelector('[name="link"]').focus();
+        });
+        anos.addEventListener('click', (e) => {
+          const d = e.target.closest('[data-del-ano]');
+          if (!d) return;
+          if (anos.querySelectorAll('[data-ano-row]').length === 1) { smsg.innerHTML = '<span class="tone-over">Mantenha pelo menos um Painel de Bordo.</span>'; return; }
+          d.closest('[data-ano-row]').remove();
+        });
+        sf.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const pot = S.lerLinkPlanilha(sf['pot-link'].value);
+          const f = {
+            pot: { spreadsheetId: pot ? pot.spreadsheetId : '', gidGeral: sf['pot-gid'].value.trim(), gidCategorias: sf['pot-cats'].value.trim() },
+            indicadores: [...anos.querySelectorAll('[data-ano-row]')].map((r) => {
+              const lk = S.lerLinkPlanilha(r.querySelector('[name="link"]').value);
+              return { ano: Number(r.querySelector('[name="ano"]').value), spreadsheetId: lk ? lk.spreadsheetId : '', gid: r.querySelector('[name="gid"]').value.trim() };
+            }),
+          };
+          try { S.salvarFontes(f); } catch (ex) { smsg.innerHTML = `<span class="tone-over">${esc(ex.message)}</span>`; return; }
+          smsg.textContent = 'Salvo. Lendo as planilhas…';
+          await window.App.reload(true);
+        });
+        const rs = view.querySelector('#src-reset');
+        if (rs) rs.addEventListener('click', async () => {
+          const ok = await U.confirm({ title: 'Voltar às planilhas padrão?', message: 'As planilhas salvas neste navegador serão trocadas pelas do config.js do painel.', confirmLabel: 'Voltar ao padrão' });
+          if (!ok) return;
+          S.restaurarFontes();
+          await window.App.reload(true);
+        });
+
+        // --- Apps Script ------------------------------------------------
         const fm = view.querySelector('#as-form');
         const msg = view.querySelector('#as-msg');
         fm.addEventListener('submit', async (e) => {

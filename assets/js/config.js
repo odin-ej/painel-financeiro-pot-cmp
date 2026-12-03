@@ -18,8 +18,14 @@ window.PAINEL_CONFIG = {
     url: 'https://docs.google.com/spreadsheets/d/1tgvNH7Eqe8rv1TU0UyTY5vtCQAlKDmYCjSyV2IbppXk/edit',
   },
 
-  /** Painel de Bordo DOPER (aba Operações, tudo abaixo de "Outros Indicadores"). */
+  /**
+   * Painel de Bordo DOPER (aba Operações, tudo abaixo de "Outros Indicadores").
+   * Existe um Painel de Bordo por ano: a lista completa é editada em
+   * Configurações (fica salva no navegador) e começa com a planilha abaixo.
+   * `ano` é usado nos cabeçalhos de mês sem ano ("Jan", "Fev"…).
+   */
   indicadores: {
+    ano: 2026,
     spreadsheetId: '19av-VN8iBAKNJzYpcLMziq_kLOjuy_yRUYYZnFI9Lr0',
     gid: '230818536',
     marcador: 'Outros Indicadores',
