@@ -916,7 +916,7 @@
       ${(() => {
         // CMP oficial (slides) publicada para os meses do período: atalho para a leitura
         const B = window.CmpBiblioteca;
-        const pubs = B ? F.periodMonths(p).map(B.porMes).filter((c) => c && (c.origem === 'planilha' || gestao())) : [];
+        const pubs = B ? F.periodMonths(p).map(B.porMes).filter(Boolean) : [];
         return pubs.length ? `<section class="section"><div class="panel cmp-oficial">
           <span class="bib-drop-ic">${I('book')}</span>
           <div><span class="label">Apresentada pela Diretoria de Operações</span>

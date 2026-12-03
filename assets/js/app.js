@@ -604,7 +604,8 @@
     if (document.visibilityState === 'visible' && sync.status && Date.now() - new Date(sync.status.loadedAt).getTime() > 60 * 1000) auto();
   });
 
-  window.App = { sync, reload, state, pushPeriod };
+  // render: usado pela Biblioteca de CMPs para redesenhar quando a lista chega da plataforma
+  window.App = { sync, reload, state, pushPeriod, render };
   // SEGURANCA: iframe de origem não autorizada → não carrega dados nem telas
   if (window.Embed && window.Embed.bloqueado) { window.Embed.mostrarBloqueio(); return; }
   // Link antigo da versão de gestão (?modo=gestao) → abre a área Gerenciar POT
