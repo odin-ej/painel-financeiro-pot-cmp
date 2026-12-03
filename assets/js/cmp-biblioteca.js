@@ -353,7 +353,8 @@
   /* ------------------------------------------------------------------ */
 
   /** Link dos slides aceito: só Google Drive/Slides/Docs (mesma regra da API da plataforma). */
-  const LINK_RE = /^https:\/\/(docs|drive)\.google\.com\//;
+  // Google Slides/Drive/Docs e Canva (canva.com, www.canva.com, encurtador canva.link)
+  const LINK_RE = /^https:\/\/((docs|drive)\.google\.com|(www\.)?canva\.com|canva\.link)\//;
 
   /**
    * Cartão de uma CMP.
@@ -452,7 +453,7 @@
           box.innerHTML = `${cartao(cmp, { previa: true, gestao: true })}
             <div class="bib-salvar">
               ${U.select('bib-mes', mesesOpc.map((m) => ({ value: m, label: F.monthLabel(m) })), cmp.mes || F.lastMonth, { label: 'Mês desta CMP' })}
-              <label class="bib-link"><span class="label">Link dos slides (opcional)</span><input class="input" id="bib-link" placeholder="https://docs.google.com/presentation/d/…" autocomplete="off" spellcheck="false"></label>
+              <label class="bib-link"><span class="label">Link dos slides (opcional)</span><input class="input" id="bib-link" placeholder="Link do Google Slides ou do Canva" autocomplete="off" spellcheck="false"></label>
               <button type="button" class="btn btn-primary" id="bib-ok">${I('check')} ${compartilha ? 'Publicar para todos' : 'Salvar neste navegador'}</button>
               <button type="button" class="btn btn-quiet" id="bib-cancelar">Cancelar</button>
             </div>`;
@@ -461,7 +462,7 @@
           ok.addEventListener('click', async () => {
             cmp.mes = box.querySelector('#bib-mes').value;
             const link = box.querySelector('#bib-link').value.trim();
-            if (link && !LINK_RE.test(link)) { msg.innerHTML = '<span class="tone-over">O link precisa ser do Google Slides ou Google Drive (https://docs.google.com/… ou https://drive.google.com/…).</span>'; return; }
+            if (link && !LINK_RE.test(link)) { msg.innerHTML = '<span class="tone-over">O link precisa ser do Google Slides, Google Drive ou Canva (https://docs.google.com/…, https://drive.google.com/… ou https://www.canva.com/…).</span>'; return; }
             cmp.link = link;
             if (porMes(cmp.mes) && !(await U.confirm({ title: `Substituir a CMP de ${F.monthLabel(cmp.mes)}?`, message: 'Já existe uma CMP para esse mês. Ela será trocada por esta para todos.', confirmLabel: 'Substituir' }))) return;
             cmp.enviadaEm = new Date().toLocaleDateString('pt-BR');
