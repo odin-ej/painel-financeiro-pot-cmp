@@ -19,6 +19,7 @@
  *   #/gerenciar/construir?q=AAAA-T   Construtor do orçamento
  *   #/gerenciar/cmp        Análises da CMP do período global (escrita)
  *   #/gerenciar/cmp/ia     Gestor de IA: cartas e análises, inclusive comparativas (protótipo)
+ *   #/gerenciar/cmp/biblioteca  Biblioteca de CMPs em slides (.pptx), base para a IA
  *   #/configuracoes        Apps Script e chave de acesso
  *
  * Expõe window.App = { sync, reload } para as telas.
@@ -433,6 +434,7 @@
     // Área "Gerenciar POT": mesmas telas, com edição (ver Pages › gestao())
     else if (a === 'gerenciar' && b === 'construir') { page = P.builderPage(ctx, query); navKey = 'builder'; }
     else if (a === 'gerenciar' && b === 'cmp' && parts[2] === 'ia') { page = P.aiStudioPage(ctx); navKey = 'g-cmp'; }
+    else if (a === 'gerenciar' && b === 'cmp' && parts[2] === 'biblioteca') { page = P.bibliotecaPage(ctx); navKey = 'g-cmp'; }
     else if (a === 'gerenciar' && b === 'cmp') { page = P.cmpPage(ctx); navKey = 'g-cmp'; }
     else if (a === 'gerenciar') {
       page = P.potPage(ctx); navKey = 'g-pot';

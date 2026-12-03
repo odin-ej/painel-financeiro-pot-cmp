@@ -189,6 +189,24 @@
         ? acima.slice(0, 4).map((c) => `${c.name} (${F.centerById[c.centerId].name}) ${c.status === 'unbudgeted' ? `teve ${F.money(c.realized)} sem orçamento — incluir no próximo POT ou cortar.` : `passou ${F.money(c.devAbs)} do planejado — rever a previsão ou o gasto.`}`)
         : ['Nenhuma categoria passou do orçamento — manter o ritmo e revisar sobras para o próximo trimestre.'] });
     }
+    // Base da Biblioteca de CMPs: o texto das cartas em slides traz o que o POT
+    // não tem (motivo dos desvios, dados de vendas, decisões). A IA de verdade
+    // vai receber esses trechos como contexto; no protótipo eles são citados.
+    const B = window.CmpBiblioteca;
+    const base = B ? B.contexto(grupos.flat()) : [];
+    if (base.length) {
+      const linhas = [];
+      base.forEach(({ mes, cmp, anterior }) => {
+        const rot = `${anterior ? 'CMP anterior' : 'CMP'} de ${F.monthLabel(mes)}`;
+        if (cmp.geral.length) linhas.push(`${rot} · visão geral: “${B.trecho(cmp.geral.join(' '))}”`);
+        centros.forEach((id) => { if (cmp.centros[id]) linhas.push(`${rot} · ${F.centerById[id].name}: “${B.trecho(cmp.centros[id], 240)}”`); });
+        cmp.dados.filter((d) => !d.centro || centros.includes(d.centro))
+          .forEach((d) => linhas.push(`${rot} · ${d.titulo} (fora do POT): ${d.linhas.slice(0, 8).join(' · ')}`));
+      });
+      blocos.push({ titulo: 'Contexto das CMPs (Biblioteca)', lista: linhas.slice(0, 14) });
+    } else {
+      avisos.push('Nenhuma CMP destes meses na Biblioteca: a análise usa só os números do POT. As CMPs em slides são enviadas em Gerenciar POT › Análises da CMP › Biblioteca.');
+    }
     if (pedido.instrucoes && pedido.instrucoes.trim()) avisos.push('Instruções de tom e foco serão seguidas quando a IA estiver conectada; nesta prévia o texto é montado só com os dados.');
 
     const rotulos = grupos.map(rotuloGrupo);
@@ -196,7 +214,7 @@
     return {
       titulo: comparativa ? `CMP comparativa · ${rotulos.join(' × ')}` : `${tipo.label} · ${F.periodLabel(F.customPeriod(grupos.flat()))}`,
       subtitulo: `${nomesCentros.length === F.centers.filter((c) => c.id !== 'sem-centro').length ? 'Todos os centros' : nomesCentros.join(', ')} · gerado em ${new Date().toLocaleDateString('pt-BR')}`,
-      blocos, avisos,
+      blocos, avisos, base: base.map((x) => x.mes),
     };
   }
 
@@ -314,6 +332,8 @@
             ${grupos.map((g) => `<span class="chip">${esc(rotuloGrupo(g))}</span>`).join('')}
             <span class="chip">${it.centros.length ? esc(it.centros.map((id) => F.centerById[id].name).join(', ')) : 'Todos os centros'}</span>`;
           ultimo = gerar({ tipo, grupos, centros: it.centros, instrucoes: '' });
+          // Mostra quais CMPs da Biblioteca entraram como base
+          if (ultimo.base && ultimo.base.length) view.querySelector('#ai-entendi').insertAdjacentHTML('beforeend', `<span class="chip chip-info">${I('book')} Base: ${esc(ultimo.base.map((m) => F.monthLabel(m)).join(', '))}</span>`);
           exibir(view.querySelector('#ai-saida'), ultimo, () => { view.querySelector('#ai-acoes').hidden = false; });
           const h = gravarHist({ rotulo: texto.slice(0, 90), texto, quando: new Date().toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) });
           view.querySelector('#ai-hist').innerHTML = histHtml(h);
@@ -402,6 +422,7 @@
             <ol class="ai-passos">
               <li>Você escolhe o documento, os meses e os centros.</li>
               <li>A IA recebe os números agregados da planilha (nunca as chaves de acesso).</li>
+              <li>As CMPs da <a href="#/gerenciar/cmp/biblioteca" class="text-cloud" style="text-decoration:underline">Biblioteca</a> entram como base: tom de escrita, motivos dos desvios e dados que o POT não tem.</li>
               <li>O texto volta para revisão; nada é publicado sem você salvar.</li>
               <li>Análises salvas aparecem na CMP marcadas como “Gerada por IA · revisar”.</li>
             </ol>

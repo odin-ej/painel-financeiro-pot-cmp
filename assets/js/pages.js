@@ -760,7 +760,7 @@
   function cmpTabs(ativa) {
     const g = gestao();
     const abas = g
-      ? [['carta', 'Análises por centro', '#/gerenciar/cmp', 'edit'], ['ia', 'Gestor de IA', '#/gerenciar/cmp/ia', 'spark']]
+      ? [['carta', 'Análises por centro', '#/gerenciar/cmp', 'edit'], ['ia', 'Gestor de IA', '#/gerenciar/cmp/ia', 'spark'], ['biblioteca', 'Biblioteca de CMPs', '#/gerenciar/cmp/biblioteca', 'book']]
       : [['carta', 'Carta do período', '#/cmp', 'chart'], ['ia', 'Gerar CMP com IA', '#/cmp/gerar', 'spark']];
     return `<nav class="page-tabs" aria-label="Seções da CMP">${abas.map(([k, l, h, ic]) =>
       `<a href="${h}"${k === ativa ? ' aria-current="page"' : ''}>${I(ic)}${l}${k === 'ia' ? '<span class="tag-beta">Protótipo</span>' : ''}</a>`).join('')}</nav>`;

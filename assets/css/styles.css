@@ -1524,3 +1524,35 @@ legend { padding: 0; }
 #b-summary tr.is-foco td { background: rgba(1, 38, 251, 0.08); }
 .b-copy-c { white-space: nowrap; }
 .b-copy-c:disabled { opacity: 0.3; cursor: default; }
+
+/* Legenda do número em destaque dos indicadores: acumulado x média */
+.ind-modo { display: block; margin-top: 6px; font-size: 12px; color: var(--ash); letter-spacing: 0.01em; }
+.ind-kpi .ind-modo { margin-top: 4px; font-size: 11px; }
+
+/* Chip informativo (azul): base da IA, dados fora do POT */
+.chip-info { color: var(--brand-blue-soft); border-color: rgba(91, 138, 255, 0.35); background: rgba(1, 38, 251, 0.12); display: inline-flex; align-items: center; gap: 6px; }
+.chip-info svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+
+/* ---------------- Biblioteca de CMPs ---------------- */
+.bib-drop { display: flex; align-items: center; gap: var(--s16); padding: var(--s24); border-radius: var(--r-card); border: 1.5px dashed rgba(91, 138, 255, 0.45); background: rgba(1, 38, 251, 0.06); cursor: pointer; transition: background var(--ease), border-color var(--ease); }
+.bib-drop:hover, .bib-drop.is-over, .bib-drop:focus-within { background: rgba(1, 38, 251, 0.14); border-color: var(--brand-blue); }
+.bib-drop b { display: block; color: var(--pure); font-weight: 600; margin-bottom: 4px; }
+.bib-drop-ic { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; background: rgba(1, 38, 251, 0.2); color: var(--brand-blue-soft); }
+.bib-drop-ic svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+#bib-msg { margin-top: var(--s12); }
+#bib-msg:empty { display: none; }
+#bib-previa-box:not(:empty) { margin-top: var(--s16); }
+.bib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: var(--s16); }
+.bib-card { display: grid; gap: var(--s12); align-content: start; }
+#bib-previa { border-color: rgba(1, 38, 251, 0.5); }
+.bib-card-head { display: flex; justify-content: space-between; gap: var(--s12); align-items: flex-start; }
+.bib-card-head .h3 { margin: 4px 0 2px; }
+.bib-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.bib-det summary { list-style: none; cursor: pointer; width: fit-content; }
+.bib-det summary::-webkit-details-marker { display: none; }
+.bib-det[open] { display: grid; gap: var(--s8); }
+.bib-det h4 { margin-top: var(--s12); color: var(--brand-blue-soft); }
+.bib-det p { color: var(--silver); font-size: 13px; line-height: 1.6; }
+.bib-dados { font-size: 12px !important; color: var(--ash) !important; }
+.bib-salvar { display: flex; align-items: flex-end; gap: var(--s8); flex-wrap: wrap; margin-top: var(--s12); }
+@media (max-width: 760px) { .bib-grid { grid-template-columns: minmax(0, 1fr); } .bib-drop { align-items: flex-start; } }

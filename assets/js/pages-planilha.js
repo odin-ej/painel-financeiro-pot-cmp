@@ -101,11 +101,66 @@
     return { v: filled.reduce((s, [, v]) => s + v, 0) / filled.length, n: filled.length, from: filled[0][0], to: lastM, last: { v: lastV, month: lastM } };
   }
 
+  // Linhas em R$ que são saldo/estoque (somar meses não faz sentido): usam a média
+  const ESTOQUE = /saldo|caixa ideal|m[eé]dia/i;
+
+  /**
+   * Valor em destaque de uma linha num período de vários meses.
+   *  - % com regra em config.indicadores.acumulado → soma do numerador ÷ soma da
+   *    base nos meses com os dois valores (ex.: Σ reinvestimento ÷ Σ saídas);
+   *  - R$ de fluxo (gastos, entradas, resultado) → soma dos meses (acumulado);
+   *  - saldos, números e % sem regra → média mensal (como antes).
+   * Com um mês só, o valor é o do mês.
+   * @returns {{v:number, modo:'mes'|'soma'|'razao'|'media', media:number, n:number, from:string, to:string}|null}
+   * @example resumo(bloco, linhaPct, ['2026-01', …, '2026-09']) // → { v: 21.4, modo: 'razao', media: 26.6, n: 9, … }
+   */
+  function resumo(block, row, months) {
+    const a = average(block, row, months);
+    if (!a) return null;
+    const base = { media: a.v, n: a.n, from: a.from, to: a.to };
+    if (a.n === 1) return { ...base, v: a.v, modo: 'mes' };
+    const regra = block.acumulado;
+    if (row.kind === 'pct' && regra) {
+      const achar = (lbl) => block.rows.find((r) => F.norm(r.label) === F.norm(lbl));
+      const rn = achar(regra.num), rd = achar(regra.den);
+      if (rn && rd) {
+        const vn = pick(block, rn, months), vd = pick(block, rd, months);
+        let sn = 0, sd = 0;
+        months.forEach((m, i) => { if (Number.isFinite(vn[i]) && Number.isFinite(vd[i]) && vn[i] !== null && vd[i] !== null) { sn += vn[i]; sd += vd[i]; } });
+        if (sd) return { ...base, v: (sn / sd) * 100, modo: 'razao' };
+      }
+    }
+    if (row.kind === 'money' && !ESTOQUE.test(row.label)) return { ...base, v: a.v * a.n, modo: 'soma' };
+    return { ...base, v: a.v, modo: 'media' };
+  }
+
+  /** "JAN–SET" (ou "SET" com um mês) — intervalo de meses usado no rótulo do destaque. */
+  const faixa = (r) => {
+    const c = (m) => F.MESES_CURTOS[Number(m.slice(5)) - 1];
+    return r.from === r.to ? c(r.from) : `${c(r.from)}–${c(r.to)}`;
+  };
+
+  /**
+   * Legenda curta do número em destaque: deixa claro se é acumulado ou média.
+   * @example modoTexto(r, 'money') // → "Acumulado JAN–SET · média R$ 18.214/mês"
+   */
+  function modoTexto(r, kind) {
+    if (!r) return '';
+    const fx = faixa(r);
+    if (r.modo === 'mes') return `Valor de ${fx}`;
+    if (r.modo === 'soma') return `Acumulado ${fx} · média ${U.fmtKind(kind, r.media)}/mês`;
+    if (r.modo === 'razao') return `Acumulado ${fx} · média mensal ${U.fmtKind(kind, r.media)}`;
+    return `Média mensal ${fx}`;
+  }
+
+  /** Linhas exibidas do bloco: só a manchete nos indicadores "só resultado". */
+  const visiveis = (b) => (b.soResultado ? [headline(b)] : b.rows);
+
   /** Séries do gráfico: a manchete primeiro (Cyan Signal) e as linhas da mesma unidade, até 4. */
   function plottedOf(block, h, months, onlyKind, hidden) {
     const kind = onlyKind || h.kind;
     const first = h.kind === kind ? [h] : [];
-    return [...first, ...block.rows.filter((r) => r !== h && r.kind === kind)]
+    return [...first, ...visiveis(block).filter((r) => r !== h && r.kind === kind)]
       .filter((r) => !hidden || !hidden.has(r.label)).slice(0, 4)
       .map((r) => ({ name: r.label, values: pick(block, r, months) }));
   }
@@ -131,7 +186,7 @@
       : (b.rows.find((r) => r.kind === 'pct' && (r.derived || /^%$|^porcentagem/i.test(r.label))) || b.rows.find((r) => r.kind === 'pct') || null);
     const money = h.kind === 'money' ? h : ([...b.rows].reverse().find((r) => r.kind === 'money' && !DENOMINADOR.test(r.label)) || null);
     const metaPct = /%/.test(b.meta || '') || h.kind === 'pct';
-    return { money, pct, toggle: !!(money && pct && metaPct) };
+    return { money, pct, toggle: !b.soResultado && !!(money && pct && metaPct) };
   }
 
   /** Linha em destaque conforme a unidade escolhida para o indicador (padrão: a manchete). */
@@ -154,12 +209,15 @@
    * com a coluna "Média" calculada sobre `avgMs` (mesma conta do número em destaque).
    */
   function dataTable(b, months, focus, avgMs) {
-    return `<div class="table-wrap"><table class="t ind-table" style="min-width:${Math.max(420, 260 + months.length * 96)}px">
-      <thead><tr><th>Linha</th>${months.map((m) => `<th class="r${focus.includes(m) ? ' is-focus' : ''}">${F.MESES_CURTOS[Number(m.slice(5)) - 1]}</th>`).join('')}<th class="r is-avg">Média</th><th class="r">Total</th></tr></thead>
-      <tbody>${b.rows.map((r) => {
+    return `<div class="table-wrap"><table class="t ind-table" style="min-width:${Math.max(520, 360 + months.length * 96)}px">
+      <thead><tr><th>Linha</th>${months.map((m) => `<th class="r${focus.includes(m) ? ' is-focus' : ''}">${F.MESES_CURTOS[Number(m.slice(5)) - 1]}</th>`).join('')}<th class="r is-avg">Média</th><th class="r is-avg">Acumulado</th><th class="r">Total</th></tr></thead>
+      <tbody>${visiveis(b).map((r) => {
         const vals = pick(b, r, months);
         const a = average(b, r, avgMs);
-        return `<tr><td class="strong">${esc(r.label)}</td>${vals.map((v, i) => `<td class="r${focus.includes(months[i]) ? ' is-focus' : ''}">${esc(U.fmtKind(r.kind, v))}</td>`).join('')}<td class="r is-avg">${esc(a ? U.fmtKind(r.kind, a.v) : '—')}</td><td class="r">${esc(r.total || '—')}</td></tr>`;
+        // Acumulado só quando ele difere da média (fluxos em R$ e % com base)
+        const ac = resumo(b, r, avgMs);
+        const acTxt = ac && (ac.modo === 'soma' || ac.modo === 'razao') ? U.fmtKind(r.kind, ac.v) : '—';
+        return `<tr><td class="strong">${esc(r.label)}</td>${vals.map((v, i) => `<td class="r${focus.includes(months[i]) ? ' is-focus' : ''}">${esc(U.fmtKind(r.kind, v))}</td>`).join('')}<td class="r is-avg">${esc(a ? U.fmtKind(r.kind, a.v) : '—')}</td><td class="r is-avg">${esc(acTxt)}</td><td class="r">${esc(r.total || '—')}</td></tr>`;
       }).join('')}</tbody></table></div>`;
   }
 
@@ -248,8 +306,8 @@
     const hasData = ind.blocks.some((b) => vm.chart.some((m) => b.months.includes(m)));
     const head = pageHead(`Indicadores / ${F.periodShort(p)}`, 'Indicadores financeiros',
       p.kind === 'custom'
-        ? `Painel de Bordo · aba Operações. Em destaque, a média de ${esc(F.periodPhrase(p))}.`
-        : `Painel de Bordo · aba Operações. Em destaque, a média mensal de ${p.year}${p.kind === 'year' ? '' : ` até ${esc(F.MESES[Number(am[am.length - 1].slice(5)) - 1])}`}; o gráfico mostra ${p.kind === 'year' ? 'o ano' : esc(F.periodRange(p))}.`,
+        ? `Painel de Bordo · aba Operações. Em destaque, o acumulado de ${esc(F.periodPhrase(p))} (média mensal para saldos).`
+        : `Painel de Bordo · aba Operações. Em destaque, o acumulado de ${p.year}${p.kind === 'year' ? '' : ` até ${esc(F.MESES[Number(am[am.length - 1].slice(5)) - 1])}`} (média mensal para saldos); o gráfico mostra ${p.kind === 'year' ? 'o ano' : esc(F.periodRange(p))}.`,
       openSheet);
 
     // Faixa de destaque: indicadores mais executivos (ordem de preferência)
@@ -260,17 +318,18 @@
 
     const strip = picked.map((b) => {
       const h = shownRow(ctx, b);
-      const a = average(b, h, am);
+      const r = resumo(b, h, am);
       return `<a class="cell ind-kpi" href="#/indicadores/${b.id}">
         <span class="label">${esc(b.title)}</span>
-        <div class="value num">${a ? esc(U.fmtKind(h.kind, a.v)) : '—'}</div>
-        
+        <div class="value num">${r ? esc(U.fmtKind(h.kind, r.v)) : '—'}</div>
+        <span class="ind-modo">${esc(modoTexto(r, h.kind))}</span>
       </a>`;
     }).join('');
 
     const card = (b) => {
       const h = shownRow(ctx, b);
       const a = average(b, h, am);
+      const r = resumo(b, h, am);
       const plotted = plottedOf(b, h, vm.chart);
       const chips = chipsOf(b, h);
       return `<article class="panel ind-card" id="ind-${b.id}" data-block="${b.id}">
@@ -279,7 +338,7 @@
           ${unitSeg(ctx, b)}
         </div>
         <div class="ind-head">
-          <div><div class="display num ind-value">${a ? esc(U.fmtKind(h.kind, a.v)) : '—'}</div></div>
+          <div><div class="display num ind-value">${r ? esc(U.fmtKind(h.kind, r.v)) : '—'}</div><span class="ind-modo">${esc(modoTexto(r, h.kind))}</span></div>
           ${chips ? `<div class="ind-chips">${chips}</div>` : ''}
         </div>
         ${U.seriesChart(vm.chart, plotted, h.kind, { avg: a ? a.v : null })}
@@ -329,7 +388,7 @@
         shown.forEach((b) => {
           const el = view.querySelector(`[data-block="${b.id}"]`);
           const h = shownRow(ctx, b);
-          U.mountSeries(el, vm.chart, plottedOf(b, h, vm.chart), h.kind, b.rows.map((r) => ({ ...r, values: pick(b, r, vm.chart) })));
+          U.mountSeries(el, vm.chart, plottedOf(b, h, vm.chart), h.kind, visiveis(b).map((r) => ({ ...r, values: pick(b, r, vm.chart) })));
         });
       },
     };
@@ -349,7 +408,7 @@
     const h0 = headline(b);
     const vm = viewMonths(p);
     const am = avgMonths(p);
-    const kinds = [...new Set([h0.kind, ...b.rows.map((r) => r.kind)])];
+    const kinds = [...new Set([h0.kind, ...visiveis(b).map((r) => r.kind)])];
     const KIND_LABEL = { money: 'R$', pct: '%', num: 'Nº' };
     ctx.state.indView = ctx.state.indView || {};
     // A unidade começa na escolhida no card (R$ | %), se houver
@@ -359,6 +418,7 @@
     const u = unitRows(b);
     const h = (vs.kind === 'money' || vs.kind === 'pct') && u[vs.kind] ? u[vs.kind] : h0;
     const a = average(b, h, am);
+    const rh = resumo(b, h, am);
     const prev = ind.blocks[idx - 1], next = ind.blocks[idx + 1];
     const yearMonths = viewMonths({ kind: 'year', year: p.year }).chart;
 
@@ -368,10 +428,11 @@
       <section class="hero" aria-label="${esc(b.title)}">
         <div class="hero-main">
           <div class="hero-foot"><span class="label label-strong">${esc(h.label)}</span></div>
-          <div class="hero-figure"><span class="display num" style="font-size:clamp(56px,7vw,96px)">${a ? esc(U.fmtKind(h.kind, a.v)) : '—'}</span></div>
+          <div class="hero-figure"><span class="display num" style="font-size:clamp(56px,7vw,96px)">${rh ? esc(U.fmtKind(h.kind, rh.v)) : '—'}</span></div>
+          <span class="ind-modo">${esc(modoTexto(rh, h.kind))}</span>
         </div>
         <div class="stats">
-          ${b.rows.filter((r) => r !== h).slice(0, 4).map((r) => { const v = average(b, r, am); return `<div class="stat"><div><span class="label">${esc(r.label)}</span></div><span class="value num" style="font-size:24px">${v ? esc(U.fmtKind(r.kind, v.v)) : '—'}</span></div>`; }).join('')}
+          ${visiveis(b).filter((r) => r !== h).slice(0, 4).map((r) => { const v = resumo(b, r, am); return `<div class="stat"><div><span class="label">${esc(r.label)}</span></div><span class="value num" style="font-size:24px">${v ? esc(U.fmtKind(r.kind, v.v)) : '—'}</span><span class="ind-modo">${esc(modoTexto(v, r.kind))}</span></div>`; }).join('')}
           ${b.meta ? `<div class="stat"><div><span class="label">Meta</span></div><span class="value" style="font-size:20px">${esc(b.meta || '—')}</span></div>` : ''}
         </div>
       </section>
@@ -382,7 +443,7 @@
             <div><span class="label">Evolução · ${p.kind === 'year' ? esc(String(p.year)) : 'ano de ' + p.year}</span><h2 class="h2" style="margin-top:8px">Mês a mês</h2></div>
             ${kinds.length > 1 ? `<div class="seg" role="group" aria-label="Unidade do gráfico">${kinds.map((k) => `<button data-kind-ind="${k}" aria-pressed="${vs.kind === k}">${KIND_LABEL[k]}</button>`).join('')}</div>` : ''}
           </div>
-          <div class="series-toggles" role="group" aria-label="Séries no gráfico">${b.rows.filter((r) => r.kind === vs.kind).map((r) => `<button class="toggle" data-series-row="${esc(r.label)}" aria-pressed="${!vs.hidden.has(r.label)}">${esc(r.label)}</button>`).join('')}</div>
+          <div class="series-toggles" role="group" aria-label="Séries no gráfico">${visiveis(b).filter((r) => r.kind === vs.kind).map((r) => `<button class="toggle" data-series-row="${esc(r.label)}" aria-pressed="${!vs.hidden.has(r.label)}">${esc(r.label)}</button>`).join('')}</div>
           <div id="ind-chart"></div>
         </div>
       </section>
@@ -406,7 +467,7 @@
       box.innerHTML = plotted.length
         ? `${U.seriesChart(yearMonths, plotted, vs.kind, { avg: showAvg ? a.v : null })}<div class="legend" style="margin-top:4px">${plotted.map((s, k) => `<span><i class="line" style="background:${U.SERIES_COLORS[k]}"></i>${esc(s.name)}</span>`).join('')}${showAvg ? '<span><i class="dash avg"></i>Média</span>' : ''}</div>`
         : '<div class="empty">Selecione ao menos uma série.</div>';
-      if (plotted.length) U.mountSeries(box, yearMonths, plotted, vs.kind, b.rows.map((r) => ({ ...r, values: pick(b, r, yearMonths) })));
+      if (plotted.length) U.mountSeries(box, yearMonths, plotted, vs.kind, visiveis(b).map((r) => ({ ...r, values: pick(b, r, yearMonths) })));
     }
 
     return {

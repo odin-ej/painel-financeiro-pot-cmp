@@ -29,17 +29,42 @@ window.PAINEL_CONFIG = {
     spreadsheetId: '19av-VN8iBAKNJzYpcLMziq_kLOjuy_yRUYYZnFI9Lr0',
     gid: '230818536',
     marcador: 'Outros Indicadores',
-    /** Blocos da aba que não aparecem no painel (comparação pelo título, sem acento/maiúsculas). */
-    ocultar: ['Iniciativas Inovadoras'],
+    /**
+     * Blocos da aba que não aparecem no painel (comparação pelo título, sem
+     * acento/maiúsculas). O painel é financeiro: indicadores de inovação e a
+     * Eficiência de Caixa ficam de fora por decisão da Gerência Financeira.
+     */
+    ocultar: ['Iniciativas Inovadoras', 'Índice de Satisfação das Inovações', 'Eficiência de Caixa'],
+    /**
+     * Indicadores exibidos só pelo resultado (sem as linhas em R$ nem o botão
+     * R$ | %). As linhas de base continuam sendo lidas para o cálculo do acumulado.
+     */
+    soResultado: ['Cash Runway', 'Rigidez Operacional', 'Taxa de Conversão de Receitas (TCR)'],
+    /**
+     * Como acumular percentuais em períodos de vários meses: soma do numerador
+     * ÷ soma da base (e não a média dos percentuais mensais, que distorce quando
+     * os meses têm bases diferentes). Valores em rótulos das linhas da planilha.
+     * Linhas em R$ de fluxo são somadas; saldos (rótulos com "Saldo", "Caixa
+     * Ideal" ou "Média") e indicadores sem regra aqui usam a média mensal.
+     */
+    acumulado: {
+      'Resultado de Caixa': { num: 'Resultado', den: 'Entradas totais' },
+      'Taxa de Conversão de Receitas (TCR)': { num: 'Entradas totais', den: 'Faturamento' },
+      // NOTA: Rigidez Operacional fica na média mensal — a % da planilha não é
+      // Gastos Fixos ÷ Faturamento (conferido mês a mês), então não dá para reconstruir.
+      'Taxa de inadimplência': { num: 'Vencidos', den: 'Total do Período' },
+      'Reinvestimento em membros (% de saídas)': { num: 'Reinvestimento em membros', den: 'Saídas' },
+      'Taxa de Envolvimento': { num: 'Nº de sócios em eventos de reinvestimento em membros', den: 'Nº total de sócios' },
+    },
     /**
      * Organização dos indicadores no painel (ordem dos grupos e dos itens).
      * Comparação pelo título, sem acento/maiúsculas. Indicador novo que não
      * estiver em nenhuma lista cai em "Outros indicadores" — basta incluí-lo aqui.
      */
     grupos: [
-      { nome: 'Caixa e liquidez', itens: ['Resultado de Caixa', 'Variação de Caixa', 'Eficiência de Caixa', 'Cash Runway', 'Caixa Ideal', 'Taxa de Poupança em Ativos Financeiros'] },
+      { nome: 'Caixa e liquidez', itens: ['Resultado de Caixa', 'Variação de Caixa', 'Cash Runway', 'Caixa Ideal', 'Taxa de Poupança em Ativos Financeiros'] },
       { nome: 'Receita e estrutura de custos', itens: ['Taxa de Conversão de Receitas (TCR)', 'Rigidez Operacional', 'Taxa de inadimplência'] },
-      { nome: 'Pessoas e inovação', itens: ['Vivência Empresarial', 'Reinvestimento em membros (% de saídas)', 'Taxa de Envolvimento', 'Índice de Satisfação das Inovações'] },
+      { nome: 'Pessoas', itens: ['Vivência Empresarial', 'Reinvestimento em membros (% de saídas)', 'Taxa de Envolvimento'] },
     ],
     url: 'https://docs.google.com/spreadsheets/d/19av-VN8iBAKNJzYpcLMziq_kLOjuy_yRUYYZnFI9Lr0/edit?gid=230818536',
   },

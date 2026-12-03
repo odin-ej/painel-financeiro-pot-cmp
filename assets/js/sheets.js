@@ -649,6 +649,14 @@
       const hide = (C.indicadores.ocultar || []).map(norm);
       indicators.blocks = indicators.blocks.filter((b) => !hide.includes(norm(b.title)));
       indicators.blocks.forEach(derivePct);
+      // Marca os blocos exibidos só pelo resultado e anexa a regra de acumulado
+      // (config.indicadores.soResultado / .acumulado), casando pelo título normalizado.
+      const soRes = (C.indicadores.soResultado || []).map(norm);
+      const acum = Object.fromEntries(Object.entries(C.indicadores.acumulado || {}).map(([t, r]) => [norm(t), r]));
+      indicators.blocks.forEach((b) => {
+        b.soResultado = soRes.includes(norm(b.title));
+        b.acumulado = acum[norm(b.title)] || null;
+      });
       // Organiza por tema (config.grupos): define b.theme e ordena grupo → item.
       // Blocos fora das listas mantêm a ordem da planilha, no grupo "Outros".
       const grupos = C.indicadores.grupos || [];
