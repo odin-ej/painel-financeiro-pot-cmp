@@ -1341,7 +1341,11 @@ a.insight:hover { background: #02143a; border-color: rgba(1, 38, 251, 0.4); }
 /* --- Embutido na plataforma: a plataforma já mostra título e sub-abas, */
 /* então o painel encolhe o próprio cabeçalho e some com o caminho.      */
 .embed body { background: var(--obsidian); }
-.embed .topbar { position: static; background: transparent; border-bottom: 0; padding: 0 0 var(--s16); min-height: 0; justify-content: flex-end; }
+/* FIXME corrigido: com position: static o z-index não valia e o backdrop-filter
+   criava um contexto de empilhamento no nível 0 — filtros, cartões e menus que
+   vêm depois no DOM eram pintados POR CIMA do seletor de período aberto.
+   relative + z-index alto (acima de .dd-pop/.cs, abaixo de drawer/modal) resolve. */
+.embed .topbar { position: relative; z-index: 50; backdrop-filter: none; -webkit-backdrop-filter: none; background: transparent; border-bottom: 0; padding: 0 0 var(--s16); min-height: 0; justify-content: flex-end; }
 .embed .topbar .crumbs { display: none; }
 /* NOTA: 16px nas laterais compensam as margens negativas de .ledger-row,
    .alert, .spend e .table-wrap (sem isso surge rolagem horizontal no iframe). */
@@ -1494,3 +1498,29 @@ legend { padding: 0; }
   .src-ano { grid-template-columns: 90px minmax(0, 1fr) auto; }
   .src-ano .src-link { grid-column: 1 / -1; grid-row: 2; }
 }
+
+/* Sugestões do "Gerar CMP com IA": cartões com ícone, título e o pedido */
+.ai-sugestoes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s8); }
+.ai-sug { display: flex; align-items: center; gap: var(--s12); text-align: left; padding: 12px 14px; border-radius: var(--r-card); border: 1px solid rgba(255, 255, 255, 0.08); background: var(--abyss); transition: border-color var(--ease), background var(--ease), transform var(--ease); }
+.ai-sug:hover, .ai-sug:focus-visible { border-color: rgba(1, 38, 251, 0.6); background: rgba(1, 38, 251, 0.1); transform: translateY(-1px); }
+.ai-sug-ic { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; background: rgba(1, 38, 251, 0.18); color: var(--brand-blue-soft); }
+.ai-sug-ic svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.ai-sug-tx { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.ai-sug-tx b { color: var(--pure); font-size: 13px; font-weight: 600; }
+.ai-sug-tx span { color: var(--ash); font-size: 12px; line-height: 1.4; }
+.ai-sug .ai-sug-go { flex: none; width: 16px; height: 16px; fill: none; stroke: var(--fog); stroke-width: 1.8; opacity: 0; transform: translateX(-4px); transition: opacity var(--ease), transform var(--ease); }
+.ai-sug:hover .ai-sug-go { opacity: 1; transform: none; stroke: var(--brand-blue-soft); }
+@media (max-width: 760px) { .ai-sugestoes { grid-template-columns: minmax(0, 1fr); } }
+
+/* Construir orçamento: centro de custo em foco */
+.b-centros { display: flex; gap: var(--s4); flex-wrap: wrap; margin: 0 0 var(--s12); }
+.b-centro { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: var(--r-pill); border: 1px solid rgba(255, 255, 255, 0.1); color: var(--ash); font-size: 13px; transition: background var(--ease), color var(--ease), border-color var(--ease); }
+.b-centro:hover { color: var(--pure); background: var(--hover); }
+.b-centro[aria-pressed='true'] { color: var(--pure); background: rgba(1, 38, 251, 0.2); border-color: var(--brand-blue); }
+.b-n { min-width: 20px; padding: 0 6px; border-radius: var(--r-pill); background: rgba(255, 255, 255, 0.08); font-size: 11px; text-align: center; color: var(--silver); }
+.b-centro[aria-pressed='true'] .b-n { background: var(--brand-blue); color: var(--pure); }
+.b-ver { color: inherit; font: inherit; text-align: left; border-bottom: 1px dashed rgba(255, 255, 255, 0.25); }
+.b-ver:hover, .b-ver[aria-pressed='true'] { color: var(--brand-blue-soft); border-bottom-color: var(--brand-blue-soft); }
+#b-summary tr.is-foco td { background: rgba(1, 38, 251, 0.08); }
+.b-copy-c { white-space: nowrap; }
+.b-copy-c:disabled { opacity: 0.3; cursor: default; }

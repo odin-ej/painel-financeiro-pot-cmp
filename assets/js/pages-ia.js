@@ -36,7 +36,7 @@
   /** Tipos de documento que o Gestor de IA sabe produzir. */
   const TIPOS = [
     { id: 'carta', label: 'Carta de Planejamento', desc: 'Documento completo do período, pronto para a diretoria.' },
-    { id: 'comparativa', label: 'CMP comparativa', desc: 'Coloca meses ou períodos lado a lado (ex.: jan/26 × jan/25).' },
+    { id: 'comparativa', label: 'CMP comparativa', desc: 'Coloca meses ou períodos lado a lado (ex.: JAN 26 × JAN 25).' },
     { id: 'analise', label: 'Análises por centro', desc: 'Um parágrafo por centro de custo, para salvar na CMP.' },
   ];
 
@@ -106,12 +106,13 @@
   /* "Motor" de geração (protótipo determinístico)                       */
   /* ------------------------------------------------------------------ */
 
-  /** Rótulo curto de um grupo de meses: "jan/26", "Q1 2026", "jan/26 + fev/26". */
+  /** "2026-01" → "JAN 26" (padrão curto do painel: maiúsculo, sem barra). */
+  const mesCurto = (m) => `${F.MESES_CURTOS[Number(m.slice(5)) - 1].toUpperCase()} ${m.slice(2, 4)}`;
+
+  /** Rótulo curto de um grupo de meses: "JAN 26", "4º TRI 26", "JAN 26 + FEV 26". */
   function rotuloGrupo(ms) {
-    const p = F.customPeriod(ms);
-    if (ms.length === 3 && Number(ms[0].slice(5)) % 3 === 1 && ms[0].slice(0, 4) === ms[2].slice(0, 4)) return `${Math.ceil(Number(ms[0].slice(5)) / 3)}º tri/${ms[0].slice(2, 4)}`;
-    if (p.kind === 'month') return `${F.MESES_CURTOS[p.month - 1].toLowerCase()}/${String(p.year).slice(2)}`;
-    return ms.map((x) => `${F.MESES_CURTOS[Number(x.slice(5)) - 1].toLowerCase()}/${x.slice(2, 4)}`).join(' + ');
+    if (ms.length === 3 && Number(ms[0].slice(5)) % 3 === 1 && ms[0].slice(0, 4) === ms[2].slice(0, 4)) return `${Math.ceil(Number(ms[0].slice(5)) / 3)}º TRI ${ms[0].slice(2, 4)}`;
+    return ms.map(mesCurto).join(' + ');
   }
 
   /** Variação percentual segura (null quando a base é zero). */
@@ -266,11 +267,12 @@
     const ult = F.lastMonth;
     const ultAnoAnt = `${Number(ult.slice(0, 4)) - 1}${ult.slice(4)}`;
     const nomeMes = (m) => `${F.MESES[Number(m.slice(5)) - 1]} de ${m.slice(0, 4)}`;
+    // Sugestões em cartões: título curto (o que a pessoa ganha) + o pedido que será enviado
     const sugestoes = [
-      `Compare ${nomeMes(ult)} com ${nomeMes(ultAnoAnt)}`,
-      `Carta de planejamento de ${F.periodPhrase(p)}`,
-      `Quais centros passaram do orçamento em ${F.periodPhrase(p)}?`,
-      'Resuma o trimestre para a reunião de diretoria',
+      { ic: 'sort', t: 'Comparar com o ano anterior', s: `Compare ${nomeMes(ult)} com ${nomeMes(ultAnoAnt)}` },
+      { ic: 'edit', t: 'Carta do período', s: `Carta de planejamento de ${F.periodPhrase(p)}` },
+      { ic: 'alert', t: 'Centros acima do orçamento', s: `Quais centros passaram do orçamento em ${F.periodPhrase(p)}?` },
+      { ic: 'chart', t: 'Resumo para a diretoria', s: 'Resuma o trimestre para a reunião de diretoria' },
     ];
     const html = `
       ${cmpTabs('ia')}
@@ -285,7 +287,7 @@
               <button type="submit" class="btn btn-primary">${I('spark')} Gerar carta</button>
             </div>
           </form>
-          <div class="ai-sugestoes" aria-label="Sugestões de pedido">${sugestoes.map((s) => `<button class="toggle" data-sug="${esc(s)}">${esc(s)}</button>`).join('')}</div>
+          <div class="ai-sugestoes" aria-label="Sugestões de pedido">${sugestoes.map((x) => `<button type="button" class="ai-sug" data-sug="${esc(x.s)}"><span class="ai-sug-ic">${I(x.ic)}</span><span class="ai-sug-tx"><b>${esc(x.t)}</b><span>${esc(x.s)}</span></span>${I('arrow', 'ai-sug-go')}</button>`).join('')}</div>
           <div class="ai-entendi" id="ai-entendi"></div>
           <div id="ai-saida">${vazio('Sua carta aparece aqui')}</div>
           <div class="ai-acoes" id="ai-acoes" hidden>
@@ -413,7 +415,7 @@
         const desenharGrupos = () => {
           const comp = st.tipo === 'comparativa';
           view.querySelector('#st-meses-ajuda').textContent = comp
-            ? 'Cada caixa é um período comparado. Ex.: jan/26 numa caixa e jan/25 em outra.'
+            ? 'Cada caixa é um período comparado. Ex.: JAN 26 numa caixa e JAN 25 em outra.'
             : 'Todos os meses escolhidos são somados num só período.';
           view.querySelector('#st-grupos').innerHTML = st.grupos.length
             ? st.grupos.map((g, gi) => `<div class="ai-grupo"><span class="label">${comp ? `Período ${gi + 1}` : 'Meses'}</span>

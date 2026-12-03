@@ -471,9 +471,13 @@
    *  - de → trimestre usado como modelo na cópia e como base do resumo
    *         ("2026-1"; padrão: trimestre anterior). Qualquer trimestre com
    *         itens na planilha pode ser escolhido em "Copiar de".
+   *  - c  → centro de custo em foco ("vendas"; vazio = todos). Com um centro
+   *         em foco o rascunho mostra só as linhas dele, "Copiar itens" copia
+   *         só os itens dele e "Limpar" apaga só as linhas dele — quem monta o
+   *         POT consegue construir e revisar um centro por vez.
    *
    * @param {Object} ctx
-   * @param {{q?:string, de?:string}} query
+   * @param {{q?:string, de?:string, c?:string}} query
    */
   function builderPage(ctx, query) {
     const now = { kind: 'quarter', year: F.D.meta.year, quarter: F.D.meta.currentQuarter };
@@ -497,6 +501,14 @@
     const cats = knownCategories();
     const catByNorm = new Map(cats.map((c) => [F.norm(c.name), c]));
     const centers = F.centers.filter((c) => c.id !== 'sem-centro');
+    // Centro em foco (filtro do rascunho e da cópia); id inválido = todos
+    let centro = centers.some((c) => c.id === query.c) ? query.c : '';
+    const nomeCentro = (id) => (F.centerById[id] ? F.centerById[id].name : '');
+    /** Monta o hash da tela preservando trimestre, origem e centro em foco. */
+    const hashDe = (o) => {
+      const v = { q: qKey(q), de: qKey(prevQ), c: centro, ...o };
+      return `#/gerenciar/construir?q=${v.q}&de=${v.de}${v.c ? `&c=${v.c}` : ''}`;
+    };
     const qOpts = [-1, 0, 1, 2, 3].map((n) => shiftQ(now, n)).map((x) => ({ value: qKey(x), label: F.periodLabel(x) + (qKey(x) === qKey(now) ? ' (atual)' : '') }));
     const writable = S.canWrite();
     const existing = F.aggregate(q);
@@ -520,9 +532,10 @@
           `<div class="copy-from">
              <span class="label">Copiar de</span>
              ${U.select('b-src', sourceQs.length ? sourceQs.map((x) => ({ value: qKey(x), label: `${F.periodLabel(x)} · ${F.aggregate(x).items.length} itens` })) : [{ value: '', label: 'Nenhum trimestre com itens' }], qKey(prevQ), { label: 'Trimestre de origem da cópia' })}
-             <button class="btn btn-ghost btn-sm" id="b-copy"${sourceQs.length ? '' : ' disabled'}>${I('copy')} Copiar itens</button>
+             <button class="btn btn-ghost btn-sm" id="b-copy"${sourceQs.length ? '' : ' disabled'}></button>
            </div>
-           <button class="btn btn-quiet btn-sm" id="b-clear">${I('trash')} Limpar rascunho</button>`)}
+           <button class="btn btn-quiet btn-sm" id="b-clear"></button>`)}
+        <div class="b-centros" id="b-centros" role="group" aria-label="Centro de custo em foco"></div>
         <div class="table-wrap"><table class="t builder" id="b-table"></table></div>
         <datalist id="b-cats">${cats.map((c) => `<option value="${esc(c.name)}">`).join('')}</datalist>
         <div class="builder-foot">
@@ -548,10 +561,13 @@
       const draftBy = {};
       rows.forEach((r) => { if (r.center && Number(r.planned) > 0) draftBy[r.center] = (draftBy[r.center] || 0) + Math.round(Number(r.planned) * 100); });
       let tE = 0, tD = 0, tPP = 0, tPR = 0;
-      const line = (name, e, d, pp, pr, strong) => {
+      const line = (name, e, d, pp, pr, strong, cid) => {
         const tot = e + d;
         const vs = pr > 0 ? ((tot - pr) / pr) * 100 : null;
-        return `<tr${strong ? ' class="total-row"' : ''}><td class="${strong ? '' : 'strong'}">${esc(name)}</td><td class="r">${F.money(e / 100)}</td><td class="r">${d ? F.money(d / 100) : '—'}</td><td class="r strong">${F.money(tot / 100)}</td><td class="r">${F.money(pp / 100)}</td><td class="r">${F.money(pr / 100)}</td><td class="r mono">${vs === null ? '—' : F.signedPct(vs)}</td></tr>`;
+        // Nome do centro coloca o rascunho em foco nele; o botão copia só os itens dele
+        const nome = cid ? `<button type="button" class="b-ver" data-ver="${cid}" aria-pressed="${centro === cid}">${esc(name)}</button>` : esc(name);
+        const copiar = cid ? `<button type="button" class="btn btn-quiet btn-sm b-copy-c" data-copy-center="${cid}"${pp ? '' : ' disabled'} title="Copiar os itens de ${esc(name)} do ${esc(F.periodLabel(prevQ))}">${I('copy')} Copiar</button>` : '';
+        return `<tr${strong ? ' class="total-row"' : cid === centro ? ' class="is-foco"' : ''}><td class="${strong ? '' : 'strong'}">${nome}</td><td class="r">${F.money(e / 100)}</td><td class="r">${d ? F.money(d / 100) : '—'}</td><td class="r strong">${F.money(tot / 100)}</td><td class="r">${F.money(pp / 100)}</td><td class="r">${F.money(pr / 100)}</td><td class="r mono">${vs === null ? '—' : F.signedPct(vs)}</td><td class="r">${copiar}</td></tr>`;
       };
       const body = centers.map((c) => {
         const e = existing.byCenter[c.id] ? existing.byCenter[c.id].pc : 0;
@@ -559,10 +575,10 @@
         const pp = prev.byCenter[c.id] ? prev.byCenter[c.id].pc : 0;
         const pr = prev.byCenter[c.id] ? prev.byCenter[c.id].rc : 0;
         tE += e; tD += d; tPP += pp; tPR += pr;
-        return line(c.name, e, d, pp, pr);
+        return line(c.name, e, d, pp, pr, false, c.id);
       }).join('');
       view.querySelector('#b-summary').innerHTML = `
-        <thead><tr><th>Centro</th><th class="r">Já na planilha</th><th class="r">Rascunho</th><th class="r">Total proposto</th><th class="r">${esc(F.periodShort(prevQ))} planejado</th><th class="r">${esc(F.periodShort(prevQ))} realizado</th><th class="r">vs. realizado</th></tr></thead>
+        <thead><tr><th>Centro</th><th class="r">Já na planilha</th><th class="r">Rascunho</th><th class="r">Total proposto</th><th class="r">${esc(F.periodShort(prevQ))} planejado</th><th class="r">${esc(F.periodShort(prevQ))} realizado</th><th class="r">vs. realizado</th><th><span class="sr-only">Copiar por centro</span></th></tr></thead>
         <tbody>${body}</tbody><tfoot>${line('Total', tE, tD, tPP, tPR, true)}</tfoot>`;
     }
 
@@ -572,9 +588,14 @@
       const mOpts = months.map((m) => ({ value: m, label: F.MESES_CURTOS[Number(m.slice(5)) - 1] }));
       const cOpts = centers.map((c) => ({ value: c.id, label: c.name }));
       const simple = (arr) => arr.map((x) => ({ value: x, label: x }));
+      // Com um centro em foco só as linhas dele aparecem (as demais seguem no rascunho)
+      const visiveis = centro ? rows.filter((r) => r.center === centro) : rows;
+      const vazioMsg = centro
+        ? `Nenhum item de ${esc(nomeCentro(centro))} no rascunho. Adicione itens ou use “Copiar itens” para trazer os de ${esc(nomeCentro(centro))} do ${esc(F.periodLabel(prevQ))}.`
+        : 'Rascunho vazio. Adicione itens ou escolha um trimestre em “Copiar de” como ponto de partida.';
       view.querySelector('#b-table').innerHTML = `
         <thead><tr><th>Mês</th><th>Centro</th><th>Categoria</th><th>Descrição</th><th class="r">Valor (R$)</th><th>Custeio</th><th>Importância</th><th>Obrigatoriedade</th><th><span class="sr-only">Remover</span></th></tr></thead>
-        <tbody>${rows.length ? rows.map((r) => {
+        <tbody>${visiveis.length ? visiveis.map((r) => {
           const known = catByNorm.get(F.norm(r.category));
           return `<tr data-row="${r.id}">
             <td><select class="select sm" data-f="month" aria-label="Mês">${opt(mOpts, r.month, '—')}</select></td>
@@ -587,8 +608,18 @@
             <td><select class="select sm" data-f="obligation" aria-label="Obrigatoriedade">${opt(simple(OBRIGATORIEDADES), r.obligation, '—')}</select></td>
             <td><button class="icon-btn" data-del="${r.id}" aria-label="Remover linha">${I('close')}</button></td>
           </tr>`;
-        }).join('') : `<tr><td colspan="9"><div class="empty">Rascunho vazio. Adicione itens ou escolha um trimestre em “Copiar de” como ponto de partida.</div></td></tr>`}</tbody>`;
+        }).join('') : `<tr><td colspan="9"><div class="empty">${vazioMsg}</div></td></tr>`}</tbody>`;
       updateTotals(view);
+    }
+
+    /** Seletor de centro em foco (com nº de linhas no rascunho) e rótulos dos botões. */
+    function renderCentros(view) {
+      const n = (id) => rows.filter((r) => (id ? r.center === id : true)).length;
+      view.querySelector('#b-centros').innerHTML = [{ id: '', name: 'Todos os centros' }, ...centers].map((c) =>
+        `<button type="button" class="b-centro" data-centro="${c.id}" aria-pressed="${centro === c.id}">${esc(c.name)}<span class="b-n">${n(c.id)}</span></button>`).join('');
+      const alvo = centro ? ` de ${esc(nomeCentro(centro))}` : '';
+      view.querySelector('#b-copy').innerHTML = `${I('copy')} Copiar itens${alvo}`;
+      view.querySelector('#b-clear').innerHTML = `${I('trash')} Limpar${centro ? alvo : ' rascunho'}`;
     }
 
     function updateTotals(view) {
@@ -599,6 +630,7 @@
       btn.disabled = !writable || !rows.length;
       btn.innerHTML = writable ? `Enviar ${valid.length || ''} ${valid.length === 1 ? 'item' : 'itens'} para a planilha <span class="arr">→</span>` : 'Conecte o Apps Script para enviar';
       renderSummary(view);
+      renderCentros(view);
     }
 
     /** Envio em lotes de até 200 itens (limite do Apps Script). */
@@ -659,23 +691,41 @@
       title: 'Construir orçamento', crumbs: [['Gerenciar POT', '#/gerenciar/pot'], ['Construir orçamento']], html, hidePeriod: true,
       mount(view) {
         renderDraft(view);
-        view.querySelector('#bq').addEventListener('change', (e) => { location.hash = `#/gerenciar/construir?q=${e.target.value}`; });
+        view.querySelector('#bq').addEventListener('change', (e) => { location.hash = `#/gerenciar/construir?q=${e.target.value}${centro ? `&c=${centro}` : ''}`; });
         // Trocar a origem recarrega a tela com ?de=: o resumo passa a comparar com ela
         view.querySelector('#b-src').addEventListener('change', (e) => {
-          if (e.target.value) location.hash = `#/gerenciar/construir?q=${qKey(q)}&de=${e.target.value}`;
+          if (e.target.value) location.hash = hashDe({ de: e.target.value });
+        });
+        /** Põe um centro em foco sem recarregar (mantém o foco/rolagem); a URL guarda a escolha. */
+        const focar = (id) => {
+          centro = id;
+          history.replaceState(null, '', hashDe({ c: id }));
+          renderDraft(view);
+        };
+        view.addEventListener('click', (e) => {
+          const b = e.target.closest('[data-centro], [data-ver]');
+          if (b) { const id = b.dataset.centro !== undefined ? b.dataset.centro : b.dataset.ver; focar(centro === id && b.dataset.ver ? '' : id); return; }
+          const cc = e.target.closest('[data-copy-center]');
+          if (cc) copiar(cc.dataset.copyCenter);
         });
         view.querySelector('#b-add').addEventListener('click', () => {
           const last = rows[rows.length - 1];
-          rows.push(blankRow(q, last ? { month: last.month, center: last.center } : {}));
+          // Em foco num centro, a linha nova já nasce nele
+          rows.push(blankRow(q, last ? { month: last.month, center: centro || last.center } : { center: centro }));
           save(); renderDraft(view);
           const inputs = view.querySelectorAll('#b-table tr[data-row]:last-child [data-f="category"]');
           if (inputs[0]) inputs[0].focus();
         });
-        view.querySelector('#b-copy').addEventListener('click', async () => {
-          const src = F.aggregate(prevQ).items;
-          if (!src.length) { U.toast(`Nenhum item planejado em ${F.periodLabel(prevQ)}.`); return; }
+        /**
+         * Copia para o rascunho os itens do trimestre de origem.
+         * @param {string} [cid] - só os itens deste centro (vazio = todos)
+         */
+        const copiar = async (cid) => {
+          const src = F.aggregate(prevQ).items.filter((i) => !cid || F.catById[i.categoryId].centerId === cid);
+          const de = cid ? ` de ${nomeCentro(cid)}` : '';
+          if (!src.length) { U.toast(`Nenhum item${de} planejado em ${F.periodLabel(prevQ)}.`); return; }
           if (rows.length && !(await U.confirm({
-            title: `Copiar ${src.length} itens do ${F.periodLabel(prevQ)}?`,
+            title: `Copiar ${src.length} itens${de} do ${F.periodLabel(prevQ)}?`,
             message: `Eles serão somados aos ${rows.length} ${rows.length === 1 ? 'item' : 'itens'} que já estão no rascunho. Nada é enviado à planilha agora.`,
             confirmLabel: 'Copiar itens',
           }))) return;
@@ -687,18 +737,24 @@
               planned: String(i.planned), importance: IMPORTANCIAS.includes(i.importance) ? i.importance : '', obligation: OBRIGATORIEDADES.includes(i.obligation) ? i.obligation : '', custeio: i.custeio,
             }));
           });
-          save(); renderDraft(view);
-          U.toast(`${src.length} itens copiados — revise valores e remova o que não se repete.`);
-        });
+          save();
+          // Copiou um centro só: coloca o rascunho em foco nele para revisar
+          if (cid) focar(cid); else renderDraft(view);
+          U.toast(`${src.length} itens${de} copiados — revise valores e remova o que não se repete.`);
+        };
+        view.querySelector('#b-copy').addEventListener('click', () => copiar(centro));
         view.querySelector('#b-clear').addEventListener('click', async () => {
-          if (!rows.length) return;
+          const alvo = centro ? rows.filter((r) => r.center === centro) : rows;
+          if (!alvo.length) return;
+          const de = centro ? ` de ${nomeCentro(centro)}` : '';
           const ok = await U.confirm({
-            title: 'Limpar o rascunho?',
-            message: `Os ${rows.length} ${rows.length === 1 ? 'item' : 'itens'} do rascunho de ${F.periodLabel(q)} serão apagados deste navegador. O que já está na planilha não é afetado.`,
-            confirmLabel: 'Limpar rascunho', danger: true,
+            title: `Limpar o rascunho${de}?`,
+            message: `Os ${alvo.length} ${alvo.length === 1 ? 'item' : 'itens'}${de} do rascunho de ${F.periodLabel(q)} serão apagados deste navegador. O que já está na planilha não é afetado.`,
+            confirmLabel: 'Limpar', danger: true,
           });
           if (!ok) return;
-          rows = []; save(); renderDraft(view);
+          rows = centro ? rows.filter((r) => r.center !== centro) : [];
+          save(); renderDraft(view);
         });
         const table = view.querySelector('#b-table');
         const onEdit = (e) => {

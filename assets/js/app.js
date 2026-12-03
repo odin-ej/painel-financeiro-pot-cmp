@@ -32,8 +32,12 @@
   const P = window.Pages;
   const S = window.Sheets;
   const CFG = window.PAINEL_CONFIG;
-  // v2: preferências da versão com dados fictícios não se aplicam aos dados reais
-  const PREF_KEY = 'potcmp.prefs.v2';
+  // v2: preferências da versão com dados fictícios não se aplicam aos dados reais.
+  // NOTA: dentro da plataforma, "POT" e "Gerenciar POT" são o mesmo site (mesmo
+  // localStorage). Cada modo embutido usa a própria chave para o período
+  // escolhido numa aba não mudar a outra. Fora da plataforma segue a chave única.
+  const EMB = window.Embed || {};
+  const PREF_KEY = EMB.ativo ? `potcmp.prefs.v2.${EMB.modo}` : 'potcmp.prefs.v2';
 
   /** Lê preferências do usuário (período, ordenações). Falha silenciosa em modo privado. */
   function loadPrefs() {
@@ -228,8 +232,8 @@
     return (q.get('m') || '').split(',').filter((m) => F.dataMonths.includes(m)).sort();
   }
 
-  /** Abreviação "jan/26" usada no resumo da seleção. */
-  function shortYm(m) { return `${F.MESES_CURTOS[Number(m.slice(5)) - 1].toLowerCase()}/${m.slice(2, 4)}`; }
+  /** Abreviação "JAN 26" (maiúscula, sem barra) usada no resumo da seleção. */
+  function shortYm(m) { return `${F.MESES_CURTOS[Number(m.slice(5)) - 1].toUpperCase()} ${m.slice(2, 4)}`; }
 
   /** O período tem ao menos um mês presente na planilha? */
   function hasData(p) { return F.periodMonths(p).some((m) => F.dataMonths.includes(m)); }
