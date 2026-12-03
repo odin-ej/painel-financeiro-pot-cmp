@@ -34,6 +34,8 @@ Sem essa chave, ninguém consegue gravar na planilha pelo painel, mesmo conhecen
 2. Cole a URL do app da Web e a chave `PAINEL_TOKEN`.
 3. Clique em **Testar conexão**.
 
+> **Para todos verem as análises e a Biblioteca de CMPs**, a URL do app da Web precisa estar em `appsScriptUrl` no `assets/js/config.js`: é por ela que o painel de cada pessoa lê a planilha. A URL pode ficar no código público; sem a chave ninguém grava nada.
+
 A URL e a chave ficam salvas só no seu navegador. Cada pessoa que for editar o POT faz o passo 4 uma vez. Para deixar a URL fixa para todos (a chave continua individual), coloque-a em `appsScriptUrl` no arquivo `assets/js/config.js`.
 
 ## O que o script faz na planilha
@@ -45,6 +47,7 @@ A URL e a chave ficam salvas só no seu navegador. Cada pessoa que for editar o 
 | Editar item | Altera descrição, categoria, centro, valor, importância e obrigatoriedade da linha |
 | Excluir item | Remove a linha, **somente se ainda não houver valor realizado** |
 | Salvar análise da CMP | Grava na aba `[Painel - Análises]` (criada automaticamente) |
+| Enviar CMP para a Biblioteca | Grava o texto da CMP (não o arquivo) na aba `[Painel - CMPs]` (criada automaticamente), uma linha por mês |
 
 Antes de editar ou excluir, o script confere se a linha ainda tem a mesma data e descrição que o painel mostrou. Se a planilha tiver mudado, a operação é recusada.
 

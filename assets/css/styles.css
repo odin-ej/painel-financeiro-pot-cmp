@@ -1556,3 +1556,12 @@ legend { padding: 0; }
 .bib-dados { font-size: 12px !important; color: var(--ash) !important; }
 .bib-salvar { display: flex; align-items: flex-end; gap: var(--s8); flex-wrap: wrap; margin-top: var(--s12); }
 @media (max-width: 760px) { .bib-grid { grid-template-columns: minmax(0, 1fr); } .bib-drop { align-items: flex-start; } }
+
+/* Biblioteca compartilhada: situação, ações e link dos slides */
+.chip-ok { color: var(--ok); border-color: rgba(16, 185, 129, 0.35); background: rgba(16, 185, 129, 0.08); }
+.bib-card-acoes { display: flex; align-items: center; gap: var(--s8); flex: none; }
+.bib-card-acoes .btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.bib-link { display: grid; gap: 6px; flex: 1 1 280px; min-width: 0; }
+/* Atalho "CMP oficial" na Carta do período */
+.cmp-oficial { display: flex; align-items: center; gap: var(--s16); flex-wrap: wrap; }
+.cmp-oficial > div { flex: 1 1 320px; min-width: 0; }

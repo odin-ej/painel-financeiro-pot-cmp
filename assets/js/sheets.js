@@ -564,6 +564,22 @@
   }
 
   /**
+   * Lê a Biblioteca de CMPs gravada na aba [Painel - CMPs] (via Apps Script;
+   * leitura pública, sem chave). É o que faz as CMPs enviadas aparecerem para
+   * todas as pessoas, e não só no navegador de quem enviou.
+   * @returns {Promise<Object[]|null>} null quando não há Apps Script ou ele não respondeu
+   */
+  async function fetchCmps() {
+    const url = scriptUrl();
+    if (!url) return null;
+    try {
+      const res = await fetch(`${url}?action=cmps&t=${Date.now()}`);
+      const j = await res.json();
+      return j.ok && Array.isArray(j.cmps) ? j.cmps : null;
+    } catch (e) { return null; }
+  }
+
+  /**
    * Indicador com meta em % mas só em R$ na planilha (ex.: Resultado de Caixa,
    * meta 15%): acrescenta a linha percentual "Resultado (% das entradas)" =
    * Resultado ÷ Entradas totais × 100, para permitir a visão em %.
@@ -673,9 +689,12 @@
         .map((x) => x.b);
       data.incomes = Object.entries(indicators.entradas).map(([month, amount]) => ({ month, amount }));
     }
-    const analyses = await fetchAnalyses();
+    // Análises e CMPs vêm do Apps Script em paralelo (as duas são só leitura aqui)
+    const [analyses, cmps] = await Promise.all([fetchAnalyses(), fetchCmps()]);
     if (analyses) data.analyses = analyses;
     status.analyses = analyses ? 'sheet' : 'local';
+    data.cmps = cmps || [];
+    status.cmps = cmps ? 'sheet' : 'local';
     const indLen = Object.values(novoIndCache).reduce((s, x) => s + x.text.length, 0);
     status.signature = `${C.pot.spreadsheetId}:${geralText.length}:${indLen}:${planilhas.length}:${geralText.slice(-200)}`;
     return { data, indicators, status };

@@ -761,7 +761,7 @@
     const g = gestao();
     const abas = g
       ? [['carta', 'Análises por centro', '#/gerenciar/cmp', 'edit'], ['ia', 'Gestor de IA', '#/gerenciar/cmp/ia', 'spark'], ['biblioteca', 'Biblioteca de CMPs', '#/gerenciar/cmp/biblioteca', 'book']]
-      : [['carta', 'Carta do período', '#/cmp', 'chart'], ['ia', 'Gerar CMP com IA', '#/cmp/gerar', 'spark']];
+      : [['carta', 'Carta do período', '#/cmp', 'chart'], ['biblioteca', 'CMPs publicadas', '#/cmp/biblioteca', 'book'], ['ia', 'Gerar CMP com IA', '#/cmp/gerar', 'spark']];
     return `<nav class="page-tabs" aria-label="Seções da CMP">${abas.map(([k, l, h, ic]) =>
       `<a href="${h}"${k === ativa ? ' aria-current="page"' : ''}>${I(ic)}${l}${k === 'ia' ? '<span class="tag-beta">Protótipo</span>' : ''}</a>`).join('')}</nav>`;
   }
@@ -913,6 +913,18 @@
         </div>
       </section>` : ''}
 
+      ${(() => {
+        // CMP oficial (slides) publicada para os meses do período: atalho para a leitura
+        const B = window.CmpBiblioteca;
+        const pubs = B ? F.periodMonths(p).map(B.porMes).filter((c) => c && (c.origem === 'planilha' || gestao())) : [];
+        return pubs.length ? `<section class="section"><div class="panel cmp-oficial">
+          <span class="bib-drop-ic">${I('book')}</span>
+          <div><span class="label">Apresentada pela Diretoria de Operações</span>
+            <p class="h3" style="margin-top:6px">${pubs.length === 1 ? `CMP de ${esc(F.monthLabel(pubs[0].mes))}` : `${pubs.length} CMPs publicadas neste período`}</p>
+            <p class="body-sm">${esc(B.trecho((pubs[0].geral || []).join(' '), 220) || 'Análises de cada área, como apresentadas na reunião.')}</p></div>
+          <a class="btn btn-ghost btn-sm" href="#/cmp/biblioteca?mes=${esc(pubs[0].mes)}">Ler a carta <span class="arr">→</span></a>
+        </div></section>` : '';
+      })()}
       <section class="section">
         <a class="feature feature-iris cta-ia" href="${gestao() ? '#/gerenciar/cmp/ia' : '#/cmp/gerar'}">
           <div><span class="label" style="color:rgba(255,255,255,.75)">${I('spark')} Protótipo · IA</span>

@@ -11,7 +11,10 @@
  *   updateItem    — altera um item existente (confere data + descrição antes)
  *   deleteItem    — remove um item sem valor realizado
  *   saveAnalysis  — grava a "Análise do mês" da CMP na aba [Painel - Análises]
+ *   saveCmp       — grava o texto de uma CMP em slides na aba [Painel - CMPs]
+ *   deleteCmp     — remove a CMP de um mês da biblioteca
  * GET ?action=analyses — lista as análises salvas (leitura pública).
+ * GET ?action=cmps     — lista as CMPs da biblioteca (leitura pública).
  *
  * Instalação: ver apps-script/README.md.
  *
@@ -24,6 +27,10 @@
 const ABA_GERAL = '[GERAL]';
 const ABA_CATEGORIAS = '[Lista de Categorias]';
 const ABA_ANALISES = '[Painel - Análises]';
+const ABA_CMPS = '[Painel - CMPs]';
+
+/** Limite do conteúdo de uma CMP: uma célula do Google Sheets aceita até 50.000 caracteres. */
+const MAX_CMP = 49000;
 
 /** Colunas de entrada da aba [GERAL] (1 = A). As demais são fórmulas e são copiadas da linha vizinha. */
 const COL = { DATA: 1, DESC: 3, CAT: 4, CENTRO: 6, PLAN: 7, REAL: 8, REVISAO: 10, COMENT: 11, IMPORT: 12, OBRIG: 13 };
@@ -39,6 +46,7 @@ const MAX_ITENS = 200;
 function doGet(e) {
   const action = e && e.parameter && e.parameter.action;
   if (action === 'analyses') return json_({ ok: true, analyses: listAnalyses_() });
+  if (action === 'cmps') return json_({ ok: true, cmps: listCmps_() });
   return json_({ ok: true, servico: 'painel-pot', versao: 1 });
 }
 
@@ -59,6 +67,8 @@ function doPost(e) {
       case 'updateItem': return json_(updateItem_(body));
       case 'deleteItem': return json_(deleteItem_(body));
       case 'saveAnalysis': return json_(saveAnalysis_(body));
+      case 'saveCmp': return json_(saveCmp_(body));
+      case 'deleteCmp': return json_(deleteCmp_(body));
       default: return json_({ ok: false, erro: 'Ação desconhecida: ' + body.action });
     }
   } catch (err) {
@@ -263,6 +273,78 @@ function listAnalyses_() {
       source: String(r[5] || 'manual'),
     };
   }).filter(function (a) { return a.month && a.text; });
+}
+
+/* ------------------------------------------------------------------ */
+/* Biblioteca de CMPs (texto das cartas feitas em slides)              */
+/* ------------------------------------------------------------------ */
+
+/** Cria (uma vez) e devolve a aba da biblioteca. Uma linha por mês. */
+function cmpsSheet_() {
+  const ss = SpreadsheetApp.getActive();
+  let sh = ss.getSheetByName(ABA_CMPS);
+  if (!sh) {
+    sh = ss.insertSheet(ABA_CMPS);
+    sh.appendRow(['Mês (AAAA-MM)', 'Título', 'Autores', 'Arquivo', 'Link dos slides', 'Conteúdo (JSON)', 'Enviada por', 'Atualizado em']);
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+/** Linha (2+) da CMP de um mês, ou -1. */
+function cmpRow_(sh, month) {
+  const last = sh.getLastRow();
+  const keys = last > 1 ? sh.getRange(2, 1, last - 1, 1).getDisplayValues() : [];
+  for (let i = 0; i < keys.length; i++) if (keys[i][0] === month) return i + 2;
+  return -1;
+}
+
+/**
+ * Grava (ou substitui) a CMP de um mês.
+ * SEGURANCA: o conteúdo é só texto (JSON validado e com tamanho limitado); o
+ * link dos slides só é aceito se for do Google Drive/Slides/Docs.
+ */
+function saveCmp_(b) {
+  const month = String(b.month || '');
+  if (!/^\d{4}-\d{2}$/.test(month)) throw new Error('Mês inválido.');
+  const content = String(b.content || '');
+  if (content.length > MAX_CMP) throw new Error('Texto da CMP grande demais para a planilha.');
+  try { JSON.parse(content); } catch (err) { throw new Error('Conteúdo da CMP inválido.'); }
+  const link = String(b.link || '').trim();
+  if (link && !/^https:\/\/(docs|drive)\.google\.com\//.test(link)) throw new Error('O link dos slides precisa ser do Google Drive ou Google Slides.');
+  const sh = cmpsSheet_();
+  const row = cmpRow_(sh, month);
+  // Mês gravado como texto para a planilha não convertê-lo em data
+  const values = [["'" + month, String(b.title || '').slice(0, 200), String(b.authors || '').slice(0, 200), String(b.file || '').slice(0, 200), link, content, String(b.author || 'Painel').slice(0, 80), new Date()]];
+  if (row > 0) sh.getRange(row, 1, 1, 8).setValues(values); else sh.appendRow(values[0]);
+  return { ok: true };
+}
+
+/** Remove a CMP de um mês (o arquivo original no Drive não é afetado). */
+function deleteCmp_(b) {
+  const month = String(b.month || '');
+  if (!/^\d{4}-\d{2}$/.test(month)) throw new Error('Mês inválido.');
+  const sh = cmpsSheet_();
+  const row = cmpRow_(sh, month);
+  if (row > 0) sh.deleteRow(row);
+  return { ok: true };
+}
+
+/** Lista as CMPs no formato do painel (conteúdo já convertido de JSON). */
+function listCmps_() {
+  const ss = SpreadsheetApp.getActive();
+  const sh = ss.getSheetByName(ABA_CMPS);
+  if (!sh || sh.getLastRow() < 2) return [];
+  const tz = ss.getSpreadsheetTimeZone();
+  return sh.getRange(2, 1, sh.getLastRow() - 1, 8).getValues().map(function (r) {
+    let c = null;
+    try { c = JSON.parse(String(r[5])); } catch (err) { return null; }
+    c.mes = String(r[0]).replace(/^'/, '');
+    c.link = String(r[4] || '');
+    c.enviadaPor = String(r[6] || '');
+    c.enviadaEm = r[7] instanceof Date ? Utilities.formatDate(r[7], tz, 'dd/MM/yyyy') : String(r[7]).slice(0, 10);
+    return c;
+  }).filter(function (c) { return c && /^\d{4}-\d{2}$/.test(c.mes); });
 }
 
 /* ------------------------------------------------------------------ */

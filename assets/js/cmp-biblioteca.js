@@ -8,24 +8,27 @@
  * dessas CMPs para servir de base às análises geradas pela IA.
  *
  * Responsabilidades:
- *  - ler o .pptx no próprio navegador (o arquivo nunca é enviado a lugar algum);
+ *  - ler o .pptx no próprio navegador (o arquivo em si não é enviado);
  *  - separar os slides em visão geral, análise por centro e "dados" extras;
- *  - guardar o resultado no localStorage, um registro por mês;
+ *  - guardar o TEXTO na planilha do POT (aba [Painel - CMPs], via Apps Script),
+ *    para todas as pessoas verem — em Gerenciar POT e na aba POT (consulta);
+ *  - sem Apps Script conectado, guardar só neste navegador (reserva);
  *  - entregar o contexto de um mês para o motor da IA (pages-ia.js).
  *
  * SEGURANCA: o .pptx é um arquivo enviado pela pessoa, então é tratado como
  * dado não confiável — limites de tamanho (contra "zip bomb"), só os XML dos
  * slides são abertos, nada é executado e todo texto é escapado ao exibir.
- * NOTA: fica salvo neste navegador. Para a equipe inteira usar a mesma
- * biblioteca será preciso guardar no backend da plataforma (TODO).
+ * Escrever exige a chave do Apps Script (só a Gerência Financeira tem); ler é
+ * público para quem acessa o painel.
  *
- * Dependências: Fin (core.js), UI (ui.js), Pages (pages.js).
+ * Dependências: Fin (core.js), UI (ui.js), Sheets (sheets.js), Pages (pages.js).
  */
 (function () {
   'use strict';
 
   const F = window.Fin;
   const U = window.UI;
+  const S = window.Sheets;
   const P = window.Pages;
   const { pageHead, sectionHead, cmpTabs } = P._h;
   const esc = F.esc;
@@ -36,6 +39,7 @@
   const MAX_XML = 4 * 1024 * 1024; // 4 MB por slide descompactado (texto de slide real fica em KB)
   const MAX_TOTAL = 40 * 1024 * 1024; // 40 MB somando todos os slides descompactados
   const MAX_SLIDES = 200;
+  const MAX_CONTEUDO = 48000; // caracteres: uma célula do Sheets aceita 50.000 (margem para o JSON)
 
   /* ------------------------------------------------------------------ */
   /* Leitura do .pptx (ZIP + XML), sem bibliotecas externas              */
@@ -199,23 +203,67 @@
   /* Armazenamento                                                       */
   /* ------------------------------------------------------------------ */
 
-  /** Todas as CMPs guardadas, da mais recente para a mais antiga. */
-  function todas() {
-    try { return (JSON.parse(localStorage.getItem(KEY) || '[]') || []).sort((a, b) => String(b.mes).localeCompare(String(a.mes))); } catch (e) { return []; }
+  /** CMPs guardadas só neste navegador (sem Apps Script conectado). */
+  function locais() {
+    try { return (JSON.parse(localStorage.getItem(KEY) || '[]') || []).map((c) => ({ ...c, origem: 'local' })); } catch (e) { return []; }
+  }
+  function gravarLocais(lista) {
+    try { localStorage.setItem(KEY, JSON.stringify(lista.map(({ origem, ...c }) => c))); } catch (e) { throw new Error('Sem espaço neste navegador para guardar mais CMPs. Remova alguma antiga.'); }
   }
 
   /**
-   * Guarda (ou substitui) a CMP de um mês.
-   * @throws {Error} quando o navegador não tem espaço
+   * Todas as CMPs, da mais recente para a mais antiga: as da planilha (vistas
+   * por todos) e, para meses que não estão lá, as guardadas só neste navegador.
    */
-  function salvar(cmp) {
-    const lista = todas().filter((x) => x.mes !== cmp.mes);
-    lista.push(cmp);
-    try { localStorage.setItem(KEY, JSON.stringify(lista)); } catch (e) { throw new Error('Sem espaço neste navegador para guardar mais CMPs. Remova alguma antiga.'); }
+  function todas() {
+    const planilha = ((F.D && F.D.cmps) || []).map((c) => ({ ...c, origem: 'planilha' }));
+    const meses = new Set(planilha.map((c) => c.mes));
+    return [...planilha, ...locais().filter((c) => !meses.has(c.mes))]
+      .sort((a, b) => String(b.mes).localeCompare(String(a.mes)));
   }
 
-  function remover(mes) {
-    try { localStorage.setItem(KEY, JSON.stringify(todas().filter((x) => x.mes !== mes))); } catch (e) { /* ignora */ }
+  /**
+   * Conteúdo gravado na planilha, dentro do limite de uma célula. Se passar,
+   * corta primeiro os "outros trechos" e depois encurta os textos mais longos.
+   */
+  function conteudo(cmp) {
+    const base = { titulo: cmp.titulo, autores: cmp.autores, arquivo: cmp.arquivo, nSlides: cmp.nSlides, geral: cmp.geral, centros: cmp.centros, dados: cmp.dados, outros: cmp.outros };
+    let txt = JSON.stringify(base);
+    if (txt.length > MAX_CONTEUDO) { base.outros = []; txt = JSON.stringify(base); }
+    for (let lim = 3000; txt.length > MAX_CONTEUDO && lim >= 400; lim -= 400) {
+      base.geral = base.geral.map((x) => x.slice(0, lim));
+      Object.keys(base.centros).forEach((k) => { base.centros[k] = base.centros[k].slice(0, lim * 2); });
+      txt = JSON.stringify(base);
+    }
+    if (txt.length > MAX_CONTEUDO) throw new Error('O texto desta CMP é grande demais para a planilha.');
+    return txt;
+  }
+
+  /**
+   * Guarda (ou substitui) a CMP de um mês. Com Apps Script conectado, vai para
+   * a planilha (todos veem); sem ele, fica só neste navegador.
+   * @returns {Promise<'planilha'|'local'>}
+   * @throws {Error} falha do Apps Script ou falta de espaço local
+   */
+  async function salvar(cmp) {
+    if (S.canWrite()) {
+      await S.post('saveCmp', { month: cmp.mes, title: cmp.titulo, authors: cmp.autores, file: cmp.arquivo, link: cmp.link || '', content: conteudo(cmp) });
+      // A versão local do mesmo mês deixa de ser necessária
+      gravarLocais(locais().filter((x) => x.mes !== cmp.mes));
+      return 'planilha';
+    }
+    gravarLocais([...locais().filter((x) => x.mes !== cmp.mes), cmp]);
+    return 'local';
+  }
+
+  /** Remove a CMP de um mês (da planilha, se estiver lá, e deste navegador). */
+  async function remover(mes) {
+    const naPlanilha = ((F.D && F.D.cmps) || []).some((c) => c.mes === mes);
+    if (naPlanilha) {
+      if (!S.canWrite()) throw new Error('Para remover uma CMP compartilhada, conecte o Apps Script com a chave em Configurações.');
+      await S.post('deleteCmp', { month: mes });
+    }
+    gravarLocais(locais().filter((x) => x.mes !== mes));
   }
 
   /** CMP de um mês ("AAAA-MM") ou null. */
@@ -245,58 +293,84 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /* Tela: #/gerenciar/cmp/biblioteca                                    */
+  /* Telas: #/gerenciar/cmp/biblioteca (envio) e #/cmp/biblioteca (leitura) */
   /* ------------------------------------------------------------------ */
 
-  /** Cartão de uma CMP guardada (ou da prévia de uma recém-lida). */
-  function cartao(c, previa) {
-    const centros = Object.keys(c.centros);
-    return `<article class="panel bib-card"${previa ? ' id="bib-previa"' : ''}>
+  /** Link dos slides aceito: só Google Drive/Slides/Docs (mesma regra do Apps Script). */
+  const LINK_RE = /^https:\/\/(docs|drive)\.google\.com\//;
+
+  /**
+   * Cartão de uma CMP.
+   * @param {Object} c
+   * @param {{previa?:boolean, gestao?:boolean, aberto?:boolean}} [o]
+   *   previa = recém-lida (ainda não salva); gestao = mostra remover e situação;
+   *   aberto = já abre o texto (link direto para um mês)
+   */
+  function cartao(c, o = {}) {
+    const centros = Object.keys(c.centros || {});
+    const geral = c.geral || [], dados = c.dados || [], outros = c.outros || [];
+    const nome = (id) => esc(F.centerById[id] ? F.centerById[id].name : id);
+    const origem = c.origem === 'local'
+      ? '<span class="chip chip-warn" title="Só quem enviou vê esta CMP">Só neste navegador</span>'
+      : '<span class="chip chip-ok">Compartilhada</span>';
+    return `<article class="panel bib-card"${o.previa ? ' id="bib-previa"' : ` id="cmp-${esc(c.mes)}"`}>
       <div class="bib-card-head">
-        <div><span class="label">${previa ? 'Lida agora · confira antes de salvar' : `Enviada em ${esc(c.enviadaEm || '')}`}</span>
+        <div><span class="label">${o.previa ? 'Lida agora · confira antes de salvar' : `Enviada em ${esc(c.enviadaEm || '—')}${c.enviadaPor ? ` por ${esc(c.enviadaPor)}` : ''}`}</span>
           <h3 class="h3">${c.mes ? `CMP de ${esc(F.monthLabel(c.mes))}` : 'Mês não identificado'}</h3>
-          <p class="body-sm">${esc(c.arquivo || '')} · ${c.nSlides} slides${c.autores ? ` · ${esc(c.autores)}` : ''}</p></div>
-        ${previa ? '' : `<button type="button" class="icon-btn" data-remover="${esc(c.mes)}" aria-label="Remover CMP de ${esc(F.monthLabel(c.mes))}">${I('trash')}</button>`}
+          <p class="body-sm">${c.nSlides || '?'} slides${c.autores ? ` · ${esc(c.autores)}` : ''}</p></div>
+        <div class="bib-card-acoes">
+          ${c.link && LINK_RE.test(c.link) ? `<a class="btn btn-ghost btn-sm" href="${esc(c.link)}" target="_blank" rel="noopener noreferrer">${I('external')} Abrir slides</a>` : ''}
+          ${o.gestao && !o.previa ? `<button type="button" class="icon-btn" data-remover="${esc(c.mes)}" aria-label="Remover CMP de ${esc(F.monthLabel(c.mes))}">${I('trash')}</button>` : ''}
+        </div>
       </div>
       <div class="bib-chips">
-        <span class="chip${c.geral.length ? '' : ' chip-warn'}">Visão geral: ${c.geral.length ? `${c.geral.length} parágrafos` : 'não encontrada'}</span>
-        ${centros.map((id) => `<span class="chip">${esc(F.centerById[id] ? F.centerById[id].name : id)}</span>`).join('')}
-        ${c.dados.length ? `<span class="chip chip-info">${c.dados.length} ${c.dados.length === 1 ? 'slide' : 'slides'} de dados fora do POT</span>` : ''}
+        ${o.gestao && !o.previa ? origem : ''}
+        <span class="chip${geral.length ? '' : ' chip-warn'}">Visão geral${geral.length ? '' : ': não encontrada'}</span>
+        ${centros.map((id) => `<span class="chip">${nome(id)}</span>`).join('')}
+        ${dados.length ? `<span class="chip chip-info">${dados.length} ${dados.length === 1 ? 'slide' : 'slides'} de dados fora do POT</span>` : ''}
       </div>
-      <details class="bib-det"><summary class="btn btn-quiet btn-sm">Ver o texto extraído</summary>
-        ${c.geral.length ? `<h4 class="label">Visão geral</h4>${c.geral.map((x) => `<p>${esc(x)}</p>`).join('')}` : ''}
-        ${centros.map((id) => `<h4 class="label">${esc(F.centerById[id] ? F.centerById[id].name : id)}</h4>${c.centros[id].split('\n\n').map((x) => `<p>${esc(x)}</p>`).join('')}`).join('')}
-        ${c.dados.map((d) => `<h4 class="label">${esc(d.titulo)}</h4><p class="bib-dados">${d.linhas.map(esc).join(' · ')}</p>`).join('')}
-        ${c.outros.length ? `<h4 class="label">Outros trechos</h4>${c.outros.map((x) => `<p>${esc(x)}</p>`).join('')}` : ''}
+      <details class="bib-det"${o.aberto ? ' open' : ''}><summary class="btn btn-quiet btn-sm">${o.gestao ? 'Ver o texto extraído' : 'Ler a carta'}</summary>
+        ${geral.length ? `<h4 class="label">Visão geral</h4>${geral.map((x) => `<p>${esc(x)}</p>`).join('')}` : ''}
+        ${centros.map((id) => `<h4 class="label">${nome(id)}</h4>${String(c.centros[id]).split('\n\n').map((x) => `<p>${esc(x)}</p>`).join('')}`).join('')}
+        ${dados.map((d) => `<h4 class="label">${esc(d.titulo)}</h4><p class="bib-dados">${(d.linhas || []).map(esc).join(' · ')}</p>`).join('')}
+        ${outros.length ? `<h4 class="label">Outros trechos</h4>${outros.map((x) => `<p>${esc(x)}</p>`).join('')}` : ''}
       </details>
     </article>`;
   }
 
+  /** Lista de cartões (ou estado vazio). */
+  function grade(lista, o, vazioMsg) {
+    return `<div class="bib-grid">${lista.map((c) => cartao(c, { ...o, aberto: o.abrir === c.mes })).join('') || `<div class="empty">${vazioMsg}</div>`}</div>`;
+  }
+
   /**
-   * Biblioteca de CMPs: envio de .pptx, prévia do que foi entendido e lista.
+   * Gestão: envio de .pptx, prévia do que foi entendido e lista com remoção.
    * @param {Object} ctx
    */
   function bibliotecaPage(ctx) {
     const lista = todas();
+    const compartilha = S.canWrite();
     const anos = [...new Set(F.dataMonths.map((m) => m.slice(0, 4)))];
     const mesesOpc = anos.flatMap((y) => F.MESES.map((_, i) => `${y}-${String(i + 1).padStart(2, '0')}`)).reverse();
+    const nLocais = lista.filter((c) => c.origem === 'local').length;
     const html = `
       ${cmpTabs('biblioteca')}
-      ${pageHead('Análises da CMP / Biblioteca', 'Biblioteca de CMPs', 'Envie as Cartas Mensais feitas em slides. O texto delas vira base para a IA: o motivo dos desvios, dados de vendas e decisões que não aparecem no POT.')}
+      ${pageHead('Análises da CMP / Biblioteca', 'Biblioteca de CMPs', 'Envie as Cartas Mensais feitas em slides. Elas ficam disponíveis para todos na aba POT e viram base para a IA: o motivo dos desvios, dados de vendas e decisões que não aparecem no POT.')}
+      ${compartilha ? '' : `<div class="panel notice" style="margin-bottom:var(--s24)"><span class="label tone-warn">Envio só local</span><p class="body-sm" style="margin-top:8px;max-width:720px">Para a CMP aparecer para todos, ela é gravada na planilha do POT pelo Apps Script. Conecte o Apps Script e a chave em <a href="#/configuracoes" class="text-cloud" style="text-decoration:underline">Configurações</a>. Sem isso, a CMP fica só neste navegador.</p></div>`}
       <section aria-labelledby="bib-envio">
         <label class="bib-drop" id="bib-drop" for="bib-arquivo">
           <input type="file" id="bib-arquivo" accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation" class="sr-only">
           <span class="bib-drop-ic">${I('upload')}</span>
           <span><b id="bib-envio">Arraste a CMP (.pptx) aqui ou clique para escolher</b>
-          <span class="body-sm">O arquivo é lido neste navegador e não é enviado a lugar nenhum. Do Google Slides: Arquivo → Fazer download → Microsoft PowerPoint.</span></span>
+          <span class="body-sm">O arquivo é lido neste navegador; só o texto vai para a planilha. Do Google Slides: Arquivo → Fazer download → Microsoft PowerPoint.</span></span>
         </label>
         <p class="body-sm" id="bib-msg" role="status"></p>
         <div id="bib-previa-box"></div>
       </section>
       <section class="section" aria-labelledby="bib-lista">
-        ${sectionHead('Guardadas', `<span id="bib-lista">${lista.length ? `${lista.length} ${lista.length === 1 ? 'CMP' : 'CMPs'} na biblioteca` : 'Nenhuma CMP ainda'}</span>`)}
-        <div class="bib-grid">${lista.map((c) => cartao(c)).join('') || '<div class="empty">As CMPs enviadas aparecem aqui. A IA usa a do mês pedido e a do mês anterior.</div>'}</div>
-        <p class="body-sm text-fog" style="margin-top:var(--s16)">Ficam salvas neste navegador. Para a equipe toda usar a mesma biblioteca, ela precisará ser guardada na plataforma.</p>
+        ${sectionHead('Biblioteca', `<span id="bib-lista">${lista.length ? `${lista.length} ${lista.length === 1 ? 'CMP' : 'CMPs'}` : 'Nenhuma CMP ainda'}</span>`)}
+        ${nLocais && compartilha ? `<p class="body-sm tone-warn" style="margin-bottom:var(--s12)">${nLocais} ${nLocais === 1 ? 'CMP está' : 'CMPs estão'} só neste navegador. <button type="button" class="btn btn-ghost btn-sm" data-publicar>${I('upload')} Compartilhar com todos</button></p>` : ''}
+        ${grade(lista, { gestao: true }, 'As CMPs enviadas aparecem aqui e na aba POT. A IA usa a do mês pedido e a do mês anterior.')}
       </section>`;
 
     return {
@@ -306,7 +380,7 @@
         const box = view.querySelector('#bib-previa-box');
         const drop = view.querySelector('#bib-drop');
 
-        /** Lê o arquivo, mostra o que foi entendido e pede confirmação do mês. */
+        /** Lê o arquivo, mostra o que foi entendido e pede o mês (e o link dos slides). */
         const processar = async (arquivo) => {
           if (!arquivo) return;
           box.innerHTML = '';
@@ -318,20 +392,31 @@
           } catch (e) { msg.innerHTML = `<span class="tone-over">${esc(e.message)}</span>`; return; }
           const achou = Object.keys(cmp.centros).length + cmp.geral.length;
           msg.innerHTML = achou ? '' : '<span class="tone-warn">Não encontrei análises no formato da CMP (títulos como “Projetos - Análise”). O texto foi guardado em “Outros trechos”.</span>';
-          box.innerHTML = `${cartao(cmp, true)}
+          box.innerHTML = `${cartao(cmp, { previa: true, gestao: true })}
             <div class="bib-salvar">
               ${U.select('bib-mes', mesesOpc.map((m) => ({ value: m, label: F.monthLabel(m) })), cmp.mes || F.lastMonth, { label: 'Mês desta CMP' })}
-              <button type="button" class="btn btn-primary" id="bib-ok">${I('check')} Salvar na biblioteca</button>
+              <label class="bib-link"><span class="label">Link dos slides (opcional)</span><input class="input" id="bib-link" placeholder="https://docs.google.com/presentation/d/…" autocomplete="off" spellcheck="false"></label>
+              <button type="button" class="btn btn-primary" id="bib-ok">${I('check')} ${compartilha ? 'Salvar e compartilhar' : 'Salvar neste navegador'}</button>
               <button type="button" class="btn btn-quiet" id="bib-cancelar">Cancelar</button>
             </div>`;
           box.querySelector('#bib-cancelar').addEventListener('click', () => { box.innerHTML = ''; });
-          box.querySelector('#bib-ok').addEventListener('click', async () => {
+          const ok = box.querySelector('#bib-ok');
+          ok.addEventListener('click', async () => {
             cmp.mes = box.querySelector('#bib-mes').value;
-            if (porMes(cmp.mes) && !(await U.confirm({ title: `Substituir a CMP de ${F.monthLabel(cmp.mes)}?`, message: 'Já existe uma CMP guardada para esse mês. Ela será trocada por esta.', confirmLabel: 'Substituir' }))) return;
+            const link = box.querySelector('#bib-link').value.trim();
+            if (link && !LINK_RE.test(link)) { msg.innerHTML = '<span class="tone-over">O link precisa ser do Google Slides ou Google Drive (https://docs.google.com/… ou https://drive.google.com/…).</span>'; return; }
+            cmp.link = link;
+            if (porMes(cmp.mes) && !(await U.confirm({ title: `Substituir a CMP de ${F.monthLabel(cmp.mes)}?`, message: 'Já existe uma CMP para esse mês. Ela será trocada por esta para todos.', confirmLabel: 'Substituir' }))) return;
             cmp.enviadaEm = new Date().toLocaleDateString('pt-BR');
-            try { salvar(cmp); } catch (e) { msg.innerHTML = `<span class="tone-over">${esc(e.message)}</span>`; return; }
-            U.toast(`CMP de ${F.monthLabel(cmp.mes)} guardada.`);
-            ctx.render(true);
+            ok.disabled = true; ok.textContent = compartilha ? 'Gravando na planilha…' : 'Salvando…';
+            try {
+              const onde = await salvar(cmp);
+              U.toast(onde === 'planilha' ? `CMP de ${F.monthLabel(cmp.mes)} compartilhada com todos.` : `CMP de ${F.monthLabel(cmp.mes)} guardada neste navegador.`);
+              if (onde === 'planilha') await window.App.reload(true); else ctx.render(true);
+            } catch (e) {
+              ok.disabled = false; ok.innerHTML = `${I('check')} Tentar de novo`;
+              msg.innerHTML = `<span class="tone-over">${esc(e.message)}</span>`;
+            }
           });
         };
 
@@ -340,17 +425,47 @@
         ['dragleave', 'drop'].forEach((t) => drop.addEventListener(t, () => drop.classList.remove('is-over')));
         drop.addEventListener('drop', (e) => { e.preventDefault(); processar(e.dataTransfer.files[0]); });
         view.addEventListener('click', async (e) => {
+          // Envia para a planilha as CMPs que ficaram só neste navegador
+          if (e.target.closest('[data-publicar]')) {
+            const pend = locais();
+            try { for (const c of pend) await salvar(c); } catch (ex) { U.toast(ex.message); return; }
+            U.toast(`${pend.length} ${pend.length === 1 ? 'CMP compartilhada' : 'CMPs compartilhadas'} com todos.`);
+            await window.App.reload(true);
+            return;
+          }
           const r = e.target.closest('[data-remover]');
           if (!r) return;
           const mes = r.dataset.remover;
-          if (!(await U.confirm({ title: `Remover a CMP de ${F.monthLabel(mes)}?`, message: 'O texto dela deixa de ser usado pela IA. O arquivo original não é afetado.', confirmLabel: 'Remover', danger: true }))) return;
-          remover(mes);
-          ctx.render(true);
+          if (!(await U.confirm({ title: `Remover a CMP de ${F.monthLabel(mes)}?`, message: 'Ela some da biblioteca de todos e deixa de ser usada pela IA. O arquivo original não é afetado.', confirmLabel: 'Remover', danger: true }))) return;
+          try { await remover(mes); } catch (ex) { U.toast(ex.message); return; }
+          await window.App.reload(true);
         });
       },
     };
   }
 
+  /**
+   * Consulta (aba POT): as CMPs da biblioteca para leitura. `?mes=AAAA-MM`
+   * abre direto a carta daquele mês.
+   * @param {Object} ctx
+   * @param {{mes?:string}} [query]
+   */
+  function cmpsLeituraPage(ctx, query = {}) {
+    const lista = todas().filter((c) => c.origem === 'planilha' || P._h.gestao());
+    const html = `
+      ${cmpTabs('biblioteca')}
+      ${pageHead('Carta de Planejamento / CMPs', 'CMPs publicadas', 'As Cartas Mensais de Planejamento apresentadas pela Diretoria de Operações, com a análise de cada área.')}
+      ${grade(lista, { abrir: query.mes }, 'Nenhuma CMP publicada ainda. Elas aparecem aqui quando a Gerência Financeira envia os slides.')}`;
+    return {
+      title: 'CMPs publicadas', crumbs: [['Carta de Planejamento', '#/cmp'], ['CMPs publicadas']], html,
+      mount(view) {
+        // Link direto para um mês: rola até a carta (já aberta)
+        const alvo = query.mes && view.querySelector(`#cmp-${CSS.escape(query.mes)}`);
+        if (alvo) alvo.scrollIntoView({ block: 'start' });
+      },
+    };
+  }
+
   window.CmpBiblioteca = { lerPptx, interpretarCmp, todas, porMes, contexto, trecho, salvar, remover };
-  Object.assign(window.Pages, { bibliotecaPage });
+  Object.assign(window.Pages, { bibliotecaPage, cmpsLeituraPage });
 })();

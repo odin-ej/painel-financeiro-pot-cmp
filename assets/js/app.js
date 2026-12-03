@@ -20,6 +20,7 @@
  *   #/gerenciar/cmp        Análises da CMP do período global (escrita)
  *   #/gerenciar/cmp/ia     Gestor de IA: cartas e análises, inclusive comparativas (protótipo)
  *   #/gerenciar/cmp/biblioteca  Biblioteca de CMPs em slides (.pptx), base para a IA
+ *   #/cmp/biblioteca       CMPs publicadas (leitura; ?mes=AAAA-MM abre a carta do mês)
  *   #/configuracoes        Apps Script e chave de acesso
  *
  * Expõe window.App = { sync, reload } para as telas.
@@ -441,6 +442,7 @@
       page = { ...page, title: 'Itens do POT', crumbs: [['Gerenciar POT', '#/gerenciar/pot'], ['Itens do POT']] };
     }
     else if (a === 'pot') { page = P.potPage(ctx); navKey = 'pot'; }
+    else if (a === 'cmp' && b === 'biblioteca') { page = P.cmpsLeituraPage(ctx, query); navKey = 'cmp'; }
     else if (a === 'cmp' && b === 'gerar') { page = P.cmpGeneratePage(ctx); navKey = 'cmp'; }
     else if (a === 'cmp') { page = P.cmpPage(ctx); navKey = 'cmp'; }
     else if (a === 'comparar') { page = P.comparePage(ctx, query); navKey = 'compare'; }
