@@ -1,5 +1,5 @@
 /**
- * pages-ia.js — protótipo da IA da CMP.
+ * pages-ia.js — IA da CMP.
  *
  * Duas telas usam o mesmo "motor":
  *  - #/cmp/gerar         (consulta) — a pessoa escreve um pedido em linguagem
@@ -8,16 +8,20 @@
  *                        meses (de anos diferentes), centros e instruções, e
  *                        pode salvar o resultado como análise do mês.
  *
- * PROTÓTIPO: ainda não há modelo de IA conectado. `gerar()` monta o texto a
- * partir dos números reais da planilha (mesmas agregações do painel), para a
- * tela já ser útil e o formato da resposta ficar definido. Para ligar a IA de
- * verdade, basta trocar o corpo de `gerar()` por uma chamada ao backend que
- * receba o mesmo pedido ({tipo, meses, centros, instrucoes}) e devolva o mesmo
- * formato de documento ({titulo, subtitulo, blocos}).
- * SEGURANCA: a chave da IA deve ficar no backend (Apps Script/plataforma),
- * nunca neste código, que é público no GitHub Pages.
+ * Como gera:
+ *  1. `gerar()` monta, sem IA, um documento com os números reais da planilha.
+ *     Ele serve de reserva (IA fora do ar, limite do dia, painel fora da
+ *     plataforma) e define o formato ({titulo, subtitulo, blocos}).
+ *  2. `gerarComIa()` monta o contexto (números por período e centro + textos
+ *     das CMPs da Biblioteca) e pede à plataforma ('painel-pot:ia:gerar'). A
+ *     plataforma chama o Claude no servidor, confere a permissão e o limite
+ *     diário do nível hierárquico, e devolve o documento no mesmo formato.
  *
- * Dependências: Fin (core.js), UI (ui.js), Pages (pages.js), App (app.js).
+ * SEGURANCA: a chave da IA fica só no servidor da plataforma, nunca neste
+ * código, que é público no GitHub Pages. Fora da plataforma não há IA.
+ *
+ * Dependências: Fin (core.js), UI (ui.js), Pages (pages.js), Embed (embed.js),
+ * CmpBiblioteca (cmp-biblioteca.js).
  */
 (function () {
   'use strict';
@@ -31,7 +35,10 @@
 
   const HIST_KEY = 'potcmp.ia.historico.v1';
   const HIST_MAX = 8; // gerações lembradas — o suficiente para retomar o trabalho da semana
-  const LATENCIA_MS = 650; // atraso simulado: deixa claro que é uma geração, não um filtro
+  // Espera máxima pela IA: a rota da plataforma tem até 120 s; +30 s de folga de rede
+  const TEMPO_IA_MS = 150000;
+  /** Mensagem do pedido de geração (atendida por PainelPotEmbed na plataforma). */
+  const MSG_IA = 'painel-pot:ia:gerar';
 
   /** Tipos de documento que o Gestor de IA sabe produzir. */
   const TIPOS = [
@@ -207,15 +214,103 @@
     } else {
       avisos.push('Nenhuma CMP destes meses na Biblioteca: a análise usa só os números do POT. As CMPs em slides são enviadas em Gerenciar POT › Análises da CMP › Biblioteca.');
     }
-    if (pedido.instrucoes && pedido.instrucoes.trim()) avisos.push('Instruções de tom e foco serão seguidas quando a IA estiver conectada; nesta prévia o texto é montado só com os dados.');
-
     const rotulos = grupos.map(rotuloGrupo);
     const tipo = TIPOS.find((x) => x.id === (comparativa ? 'comparativa' : pedido.tipo)) || TIPOS[0];
     return {
       titulo: comparativa ? `CMP comparativa · ${rotulos.join(' × ')}` : `${tipo.label} · ${F.periodLabel(F.customPeriod(grupos.flat()))}`,
       subtitulo: `${nomesCentros.length === F.centers.filter((c) => c.id !== 'sem-centro').length ? 'Todos os centros' : nomesCentros.join(', ')} · gerado em ${new Date().toLocaleDateString('pt-BR')}`,
-      blocos, avisos, base: base.map((x) => x.mes),
+      blocos, avisos, base: base.map((x) => x.mes), grupos, fonte: 'local',
     };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* IA de verdade (via plataforma)                                      */
+  /* ------------------------------------------------------------------ */
+
+  /** Arredonda para centavos (o contexto vai menor e sem ruído de ponto flutuante). */
+  const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+  /** Corta textos longos das CMPs para o contexto caber no limite da API. */
+  const corta = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n)}…` : t; };
+
+  /**
+   * Monta o contexto enviado à IA: números agregados de cada período e o texto
+   * das CMPs publicadas. Só números e textos de análise — nada de chaves.
+   *
+   * @param {string[][]} grupos - períodos (cada um com seus meses)
+   * @param {string[]} centros - ids dos centros pedidos (todos, se vazio)
+   * @returns {object} contexto (a plataforma limita o tamanho a ~120 mil caracteres)
+   */
+  function contextoIa(grupos, centros) {
+    const ids = centros.length ? centros : F.centers.filter((c) => c.id !== 'sem-centro').map((c) => c.id);
+    const periodos = grupos.map((g) => {
+      const p = F.customPeriod(g);
+      const a = F.aggregate(p);
+      const inc = incomeForPeriod(p);
+      return {
+        rotulo: rotuloGrupo(g),
+        meses: g,
+        total: { planejado: r2(a.total.planned), realizado: r2(a.total.realized), execucaoPct: a.total.pct == null ? null : r2(a.total.pct), entradas: inc === null ? null : r2(inc) },
+        centros: ids.map((id) => {
+          const c = a.byCenter[id] || {};
+          return { id, nome: F.centerById[id].name, planejado: r2(c.planned), realizado: r2(c.realized), execucaoPct: c.pct == null ? null : r2(c.pct) };
+        }),
+        principaisGastos: F.topSpending(p, 8).filter((x) => ids.includes(x.centerId))
+          .map((x) => ({ categoria: x.name, centro: F.centerById[x.centerId].name, realizado: r2(x.realized), desvioPct: x.devPct == null ? null : r2(x.devPct) })),
+        acimaDoOrcamento: Object.values(a.byCat).filter((c) => ids.includes(c.centerId) && (c.status === 'over' || c.status === 'unbudgeted'))
+          .sort((x, y) => y.devAbs - x.devAbs).slice(0, 12)
+          .map((c) => ({ categoria: c.name, centro: F.centerById[c.centerId].name, realizado: r2(c.realized), acimaEm: r2(c.devAbs), semOrcamento: c.status === 'unbudgeted' })),
+      };
+    });
+    const B = window.CmpBiblioteca;
+    const cmps = (B ? B.contexto(grupos.flat()) : []).map(({ mes, cmp, anterior }) => ({
+      mes, anterior: !!anterior,
+      visaoGeral: corta((cmp.geral || []).join(' '), 3000),
+      visoes: (cmp.visoes || []).map((v) => ({ papel: v.papel === 'diretor' ? 'Diretor de Operações' : 'Gerente Financeiro', nome: v.nome, texto: corta(v.textos.join(' '), 2500) })),
+      centros: ids.filter((id) => cmp.centros && cmp.centros[id]).map((id) => ({ id, texto: corta(cmp.centros[id], 2000) })),
+      dadosForaDoPot: (cmp.dados || []).filter((d) => !d.centro || ids.includes(d.centro)).slice(0, 10)
+        .map((d) => ({ titulo: d.titulo, linhas: d.linhas.slice(0, 12).map((l) => corta(l, 200)) })),
+    }));
+    return { periodos, cmps };
+  }
+
+  /**
+   * Gera o documento com a IA da plataforma; se não der, devolve o documento
+   * automático (sem IA) com um aviso do motivo. Nunca rejeita.
+   *
+   * @param {{tipo:string, grupos:string[][], centros:string[], instrucoes:string}} pedido
+   * @param {string} texto - pedido livre (consulta) ou instruções (gestão)
+   * @returns {Promise<object>} documento no formato de docHtml (fonte 'ia' ou 'local')
+   * @example const doc = await gerarComIa({tipo:'carta', grupos:[['2026-05']], centros:[], instrucoes:''}, 'Carta de maio')
+   */
+  async function gerarComIa(pedido, texto) {
+    const local = gerar(pedido);
+    if (!local.blocos.length) return local; // sem dados: nada a mandar para a IA
+    const E = window.Embed;
+    if (!E || !E.ativo) {
+      local.avisos.unshift('A IA só funciona com o painel aberto dentro da plataforma (abas POT e Gerenciar POT). Este texto foi montado automaticamente com os números.');
+      return local;
+    }
+    // A comparativa só existe com 2+ períodos; o local já caiu para carta quando faltou
+    const tipo = pedido.tipo === 'comparativa' && local.grupos.length < 2 ? 'carta' : pedido.tipo;
+    const ids = pedido.centros.length ? pedido.centros : F.centers.filter((c) => c.id !== 'sem-centro').map((c) => c.id);
+    const r = await E.pedirPlataforma(MSG_IA, {
+      tipo,
+      pedido: String(texto || '').slice(0, 2000),
+      centros: ids.map((id) => ({ id, nome: F.centerById[id].name })),
+      contexto: contextoIa(local.grupos, pedido.centros),
+    }, { tempoMs: TEMPO_IA_MS });
+    if (r && r.ok && r.doc && Array.isArray(r.doc.blocos) && r.doc.blocos.length) {
+      return {
+        titulo: r.doc.titulo, subtitulo: r.doc.subtitulo, blocos: r.doc.blocos,
+        analises: Array.isArray(r.doc.analises) ? r.doc.analises : [],
+        avisos: local.avisos.filter((a) => /^Sem dados/.test(a)), // a falta de meses continua valendo
+        base: local.base, grupos: local.grupos, fonte: 'ia', uso: r.uso || null,
+      };
+    }
+    local.avisos.unshift(`A IA não gerou desta vez: ${(r && r.erro) || 'sem resposta'} Mostrando o texto automático, montado só com os números.`);
+    local.uso = (r && r.uso) || null;
+    return local;
   }
 
   /** Documento → texto simples (para copiar ou salvar como análise). */
@@ -230,8 +325,12 @@
 
   /** Documento → HTML (todos os textos escapados: vêm de nomes da planilha). */
   function docHtml(doc) {
+    // Selo da origem: o texto da IA sempre precisa de revisão humana antes de usar
+    const selo = doc.fonte === 'ia' ? 'Gerado por IA · revisar antes de usar' : 'Texto automático · sem IA';
+    const uso = doc.uso && typeof doc.uso.restantes === 'number'
+      ? ` · ${doc.uso.restantes} ${doc.uso.restantes === 1 ? 'geração restante' : 'gerações restantes'} hoje` : '';
     return `<article class="ai-doc">
-      <header class="ai-doc-head"><span class="label">${I('spark')} Resposta simulada · protótipo</span>
+      <header class="ai-doc-head"><span class="label">${I('spark')} ${esc(selo + uso)}</span>
         <h2 class="h2">${esc(doc.titulo)}</h2><p class="body-sm">${esc(doc.subtitulo)}</p></header>
       ${doc.avisos.length ? `<div class="ai-avisos">${doc.avisos.map((a) => `<p>${esc(a)}</p>`).join('')}</div>` : ''}
       ${doc.blocos.map((b) => `<section class="ai-bloco"><h3 class="h3">${esc(b.titulo)}</h3>
@@ -262,13 +361,20 @@
 
   /** Estado vazio do painel de resultado. */
   function vazio(msg) {
-    return `<div class="ai-empty">${I('spark')}<p class="h3">${msg}</p><p class="body-sm">O texto é montado com os números reais da planilha. Quando a IA for conectada, ela vai escrever com o mesmo formato.</p></div>`;
+    return `<div class="ai-empty">${I('spark')}<p class="h3">${msg}</p><p class="body-sm">A IA escreve com os números reais da planilha e o texto das CMPs publicadas. Revise antes de usar.</p></div>`;
   }
 
-  /** Mostra "gerando…" e, após a latência simulada, o documento. */
-  function exibir(alvo, doc, onPronto) {
-    alvo.innerHTML = '<div class="ai-loading" role="status"><span class="ai-dot"></span><span class="ai-dot"></span><span class="ai-dot"></span><span>Gerando a carta…</span></div>';
-    setTimeout(() => { alvo.innerHTML = docHtml(doc); if (onPronto) onPronto(); }, LATENCIA_MS);
+  /**
+   * Mostra "gerando…" enquanto a IA trabalha e, depois, o documento.
+   * @param {HTMLElement} alvo
+   * @param {Promise<object>} promessa - resultado de gerarComIa
+   * @returns {Promise<object>} o documento exibido
+   */
+  async function exibir(alvo, promessa) {
+    alvo.innerHTML = '<div class="ai-loading" role="status"><span class="ai-dot"></span><span class="ai-dot"></span><span class="ai-dot"></span><span>Gerando com IA… pode levar até 1 minuto.</span></div>';
+    const doc = await promessa;
+    alvo.innerHTML = docHtml(doc);
+    return doc;
   }
 
   /* ------------------------------------------------------------------ */
@@ -323,7 +429,12 @@
       mount(view) {
         const ta = view.querySelector('#ai-texto');
         let ultimo = null;
-        const rodar = (texto) => {
+        let ocupado = false; // evita gastar duas gerações com clique duplo
+        const rodar = async (texto) => {
+          if (ocupado) { U.toast('Aguarde a geração atual terminar.'); return; }
+          ocupado = true;
+          const botao = view.querySelector('#ai-form [type="submit"]');
+          botao.disabled = true;
           const it = interpretar(texto);
           const grupos = it.grupos.length ? it.grupos : [F.periodMonths(p)];
           const tipo = it.comparar && grupos.length > 1 ? 'comparativa' : /analis/.test(F.norm(texto)) ? 'analise' : 'carta';
@@ -331,10 +442,16 @@
             <span class="chip">${esc((TIPOS.find((x) => x.id === tipo) || TIPOS[0]).label)}</span>
             ${grupos.map((g) => `<span class="chip">${esc(rotuloGrupo(g))}</span>`).join('')}
             <span class="chip">${it.centros.length ? esc(it.centros.map((id) => F.centerById[id].name).join(', ')) : 'Todos os centros'}</span>`;
-          ultimo = gerar({ tipo, grupos, centros: it.centros, instrucoes: '' });
+          view.querySelector('#ai-acoes').hidden = true;
+          try {
+            ultimo = await exibir(view.querySelector('#ai-saida'), gerarComIa({ tipo, grupos, centros: it.centros, instrucoes: '' }, texto));
+          } finally {
+            ocupado = false;
+            botao.disabled = false;
+          }
           // Mostra quais CMPs da Biblioteca entraram como base
           if (ultimo.base && ultimo.base.length) view.querySelector('#ai-entendi').insertAdjacentHTML('beforeend', `<span class="chip chip-info">${I('book')} Base: ${esc(ultimo.base.map((m) => F.monthLabel(m)).join(', '))}</span>`);
-          exibir(view.querySelector('#ai-saida'), ultimo, () => { view.querySelector('#ai-acoes').hidden = false; });
+          if (ultimo.blocos.length) view.querySelector('#ai-acoes').hidden = false;
           const h = gravarHist({ rotulo: texto.slice(0, 90), texto, quando: new Date().toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) });
           view.querySelector('#ai-hist').innerHTML = histHtml(h);
         };
@@ -386,7 +503,9 @@
     const html = `
       ${cmpTabs('ia')}
       ${pageHead('Análises da CMP / IA', 'Gestor de IA', 'Gere Cartas de Planejamento e análises — inclusive comparando meses de anos diferentes — e salve na CMP depois de revisar.',
-        '<span class="chip chip-warn">Protótipo · IA ainda não conectada</span>')}
+        window.Embed && window.Embed.ativo
+          ? '<span class="chip chip-info">IA conectada · revise antes de salvar</span>'
+          : '<span class="chip chip-warn">Fora da plataforma · texto automático, sem IA</span>')}
       <div class="ai-layout studio">
         <form class="panel ai-form" id="st-form">
           <fieldset><legend class="label">1 · Tipo de documento</legend>
@@ -418,10 +537,10 @@
             <span class="body-sm text-fog" id="st-salvar-ajuda"></span>
           </div>
           <div class="panel" style="margin-top:var(--s24)">
-            <span class="label">Como a IA vai funcionar</span>
+            <span class="label">Como a IA funciona</span>
             <ol class="ai-passos">
               <li>Você escolhe o documento, os meses e os centros.</li>
-              <li>A IA recebe os números agregados da planilha (nunca as chaves de acesso).</li>
+              <li>A IA recebe os números agregados da planilha (nunca as chaves de acesso). Cada geração conta no limite diário do seu nível.</li>
               <li>As CMPs da <a href="#/gerenciar/cmp/biblioteca" class="text-cloud" style="text-decoration:underline">Biblioteca</a> entram como base: tom de escrita, motivos dos desvios e dados que o POT não tem.</li>
               <li>O texto volta para revisão; nada é publicado sem você salvar.</li>
               <li>Análises salvas aparecem na CMP marcadas como “Gerada por IA · revisar”.</li>
@@ -489,17 +608,28 @@
             view.querySelectorAll('[data-centro]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.centro ? st.centros.includes(b.dataset.centro) : !st.centros.length));
           }
         });
-        form.addEventListener('submit', (e) => {
+        let ocupado = false; // evita gastar duas gerações com clique duplo
+        form.addEventListener('submit', async (e) => {
           e.preventDefault();
-          if (!st.grupos.length) return;
-          st.doc = gerar({ tipo: st.tipo, grupos: st.grupos, centros: st.centros, instrucoes: view.querySelector('#st-instr').value });
-          exibir(view.querySelector('#st-saida'), st.doc, () => {
-            view.querySelector('#st-acoes').hidden = false;
-            // Salvar só faz sentido para um único mês: as análises da CMP são mensais
-            const um = st.tipo !== 'comparativa' && st.grupos.length === 1 && st.grupos[0].length === 1;
-            view.querySelector('[data-salvar]').disabled = !um;
-            view.querySelector('#st-salvar-ajuda').textContent = um ? `Grava um parágrafo por centro em ${F.monthLabel(st.grupos[0][0])}.` : 'Para salvar na CMP, gere para um único mês.';
-          });
+          if (!st.grupos.length || ocupado) return;
+          ocupado = true;
+          const botao = view.querySelector('.ai-gerar');
+          botao.disabled = true;
+          view.querySelector('#st-acoes').hidden = true;
+          const instrucoes = view.querySelector('#st-instr').value;
+          try {
+            st.doc = await exibir(view.querySelector('#st-saida'),
+              gerarComIa({ tipo: st.tipo, grupos: st.grupos, centros: st.centros, instrucoes }, instrucoes));
+          } finally {
+            ocupado = false;
+            botao.disabled = !st.grupos.length;
+          }
+          if (!st.doc.blocos.length) return;
+          view.querySelector('#st-acoes').hidden = false;
+          // Salvar só faz sentido para um único mês: as análises da CMP são mensais
+          const um = st.tipo !== 'comparativa' && st.grupos.length === 1 && st.grupos[0].length === 1;
+          view.querySelector('[data-salvar]').disabled = !um;
+          view.querySelector('#st-salvar-ajuda').textContent = um ? `Grava um parágrafo por centro em ${F.monthLabel(st.grupos[0][0])}.` : 'Para salvar na CMP, gere para um único mês.';
         });
         view.addEventListener('click', (e) => {
           if (e.target.closest('[data-copiar]') && st.doc) { copiar(docTexto(st.doc)); return; }
@@ -517,12 +647,15 @@
             confirmLabel: 'Salvar na CMP',
           });
           if (!ok) return;
-          ids.forEach((id) => F.saveAnalysis(m, id, F.draftAnalysis(per, id), 'ai'));
+          // Texto da IA por centro quando ela devolveu (tipo "Análises por centro");
+          // senão, o rascunho automático do centro
+          const daIa = new Map((st.doc.analises || []).map((a) => [a.centro, a.texto]));
+          ids.forEach((id) => F.saveAnalysis(m, id, daIa.get(id) || F.draftAnalysis(per, id), 'ai'));
           U.toast('Análises salvas — abra a CMP para revisar.');
         }
       },
     };
   }
 
-  Object.assign(window.Pages, { cmpGeneratePage, aiStudioPage, _ia: { interpretar, gerar, docTexto } });
+  Object.assign(window.Pages, { cmpGeneratePage, aiStudioPage, _ia: { interpretar, gerar, gerarComIa, contextoIa, docTexto } });
 })();

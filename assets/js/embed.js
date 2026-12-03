@@ -119,9 +119,12 @@ window.Embed = (function () {
     try { window.parent.postMessage({ type: MSG_ROTA, hash: location.hash || '#/' }, origemPai); } catch (_) { /* pai fechado ou navegando */ }
   }
 
-  /** Tipo da resposta da plataforma aos pedidos feitos com pedirPlataforma. */
-  const MSG_RESPOSTA = 'painel-pot:cmps:resposta';
-  /** Tempo máximo de espera por uma resposta, em ms (a API faz uma consulta simples). */
+  /**
+   * Respostas aceitas aos pedidos feitos com pedirPlataforma
+   * ('painel-pot:cmps:resposta', 'painel-pot:ia:resposta').
+   */
+  const MSG_RESPOSTA = /^painel-pot:[a-z]+:resposta$/;
+  /** Tempo padrão de espera por uma resposta, em ms (consultas simples à API). */
   const TEMPO_LIMITE_MS = 15000;
   /** Pedidos aguardando resposta: id → { resolve, timer }. */
   const pendentes = new Map();
@@ -133,7 +136,7 @@ window.Embed = (function () {
     window.addEventListener('message', (ev) => {
       if (ev.source !== window.parent || ev.origin !== origemPai) return;
       const d = ev.data;
-      if (!d || d.type !== MSG_RESPOSTA || typeof d.id !== 'string') return;
+      if (!d || typeof d.type !== 'string' || !MSG_RESPOSTA.test(d.type) || typeof d.id !== 'string') return;
       const p = pendentes.get(d.id);
       if (!p) return;
       pendentes.delete(d.id);
@@ -149,17 +152,19 @@ window.Embed = (function () {
    *
    * @param {string} tipo - tipo da mensagem (ex.: 'painel-pot:cmps:listar')
    * @param {object} [dados] - campos extras do pedido
+   * @param {{tempoMs?: number}} [opcoes] - tempoMs: espera máxima (a IA leva até ~2 min)
    * @returns {Promise<{ok: boolean, erro?: string, [k: string]: any}>} nunca rejeita
    * @example const r = await Embed.pedirPlataforma('painel-pot:cmps:listar'); if (r.ok) r.cmps
    */
-  function pedirPlataforma(tipo, dados) {
+  function pedirPlataforma(tipo, dados, opcoes) {
+    const tempo = (opcoes && opcoes.tempoMs) || TEMPO_LIMITE_MS;
     if (!ativo) return Promise.resolve({ ok: false, erro: 'O painel não está dentro da plataforma.' });
     const id = 'p' + Date.now().toString(36) + '-' + (++seq);
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         pendentes.delete(id);
         resolve({ ok: false, erro: 'A plataforma não respondeu. Recarregue a página e tente de novo.' });
-      }, TEMPO_LIMITE_MS);
+      }, tempo);
       pendentes.set(id, { resolve, timer });
       try {
         window.parent.postMessage(Object.assign({}, dados || {}, { type: tipo, id }), origemPai);
