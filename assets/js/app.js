@@ -20,7 +20,9 @@
  *   #/gerenciar/cmp        Análises da CMP do período global (escrita)
  *   #/gerenciar/cmp/ia     Gestor de IA: cartas e análises, inclusive comparativas (protótipo)
  *   #/gerenciar/cmp/biblioteca  Biblioteca de CMPs em slides (.pptx), base para a IA
- *   #/cmp/biblioteca       CMPs publicadas (leitura; ?mes=AAAA-MM abre a carta do mês)
+ *   #/cmp/biblioteca       CMPs publicadas (lista)
+ *   #/cmp/biblioteca/AAAA-MM   leitura de uma CMP publicada, no formato da Carta do período
+ *                              (também #/gerenciar/cmp/biblioteca/AAAA-MM)
  *   #/configuracoes        Apps Script e chave de acesso
  *
  * Expõe window.App = { sync, reload } para as telas.
@@ -435,6 +437,7 @@
     // Área "Gerenciar POT": mesmas telas, com edição (ver Pages › gestao())
     else if (a === 'gerenciar' && b === 'construir') { page = P.builderPage(ctx, query); navKey = 'builder'; }
     else if (a === 'gerenciar' && b === 'cmp' && parts[2] === 'ia') { page = P.aiStudioPage(ctx); navKey = 'g-cmp'; }
+    else if (a === 'gerenciar' && b === 'cmp' && parts[2] === 'biblioteca' && parts[3]) { page = P.cmpPublicadaPage(ctx, parts[3]); navKey = 'g-cmp'; }
     else if (a === 'gerenciar' && b === 'cmp' && parts[2] === 'biblioteca') { page = P.bibliotecaPage(ctx); navKey = 'g-cmp'; }
     else if (a === 'gerenciar' && b === 'cmp') { page = P.cmpPage(ctx); navKey = 'g-cmp'; }
     else if (a === 'gerenciar') {
@@ -442,6 +445,7 @@
       page = { ...page, title: 'Itens do POT', crumbs: [['Gerenciar POT', '#/gerenciar/pot'], ['Itens do POT']] };
     }
     else if (a === 'pot') { page = P.potPage(ctx); navKey = 'pot'; }
+    else if (a === 'cmp' && b === 'biblioteca' && parts[2]) { page = P.cmpPublicadaPage(ctx, parts[2]); navKey = 'cmp'; }
     else if (a === 'cmp' && b === 'biblioteca') { page = P.cmpsLeituraPage(ctx, query); navKey = 'cmp'; }
     else if (a === 'cmp' && b === 'gerar') { page = P.cmpGeneratePage(ctx); navKey = 'cmp'; }
     else if (a === 'cmp') { page = P.cmpPage(ctx); navKey = 'cmp'; }

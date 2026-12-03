@@ -359,9 +359,9 @@
   /**
    * Cartão de uma CMP.
    * @param {Object} c
-   * @param {{previa?:boolean, gestao?:boolean, aberto?:boolean}} [o]
-   *   previa = recém-lida (ainda não salva); gestao = mostra remover e situação;
-   *   aberto = já abre o texto (link direto para um mês)
+   * @param {{previa?:boolean, gestao?:boolean}} [o]
+   *   previa = recém-lida (ainda não salva: mostra o texto extraído para conferir);
+   *   gestao = mostra remover e situação. Publicadas ganham "Ler a carta".
    */
   function cartao(c, o = {}) {
     const centros = Object.keys(c.centros || {});
@@ -386,20 +386,195 @@
         ${centros.map((id) => `<span class="chip">${nome(id)}</span>`).join('')}
         ${dados.length ? `<span class="chip chip-info">${dados.length} ${dados.length === 1 ? 'slide' : 'slides'} de dados fora do POT</span>` : ''}
       </div>
-      <details class="bib-det"${o.aberto ? ' open' : ''}><summary class="btn btn-quiet btn-sm">${o.gestao ? 'Ver o texto extraído' : 'Ler a carta'}</summary>
+      ${o.previa ? '' : `<a class="btn btn-ghost btn-sm bib-ler" href="${rotaCarta(c.mes)}">${I('book')} Ler a carta <span class="arr">→</span></a>`}
+      ${!o.previa ? '' : `<details class="bib-det"><summary class="btn btn-quiet btn-sm">Ver o texto extraído</summary>
         ${geral.length ? `<h4 class="label">Visão geral</h4>${geral.map((x) => `<p>${esc(x)}</p>`).join('')}` : ''}
         ${centros.map((id) => `<h4 class="label">${nome(id)}</h4>${String(c.centros[id]).split('\n\n').map((x) => `<p>${esc(x)}</p>`).join('')}`).join('')}
         ${dados.map((d) => `<h4 class="label">${esc(d.titulo)}</h4><p class="bib-dados">${(d.linhas || []).map(esc).join(' · ')}</p>`).join('')}
         ${outros.length ? `<h4 class="label">Outros trechos</h4>${outros.map((x) => `<p>${esc(x)}</p>`).join('')}` : ''}
-      </details>
+      </details>`}
     </article>`;
+  }
+
+  /** Endereço da tela de leitura de uma CMP (mantém o usuário na área em que está). */
+  function rotaCarta(mes) {
+    return `${P._h.gestao() ? '#/gerenciar/cmp/biblioteca' : '#/cmp/biblioteca'}/${encodeURIComponent(mes)}`;
+  }
+
+  /**
+   * Um item dos slides de "Dados" parece um número? (R$ 2.088,77 · (+82,03%) · 31 · 45%)
+   * Usado só para estilo: números ganham destaque, rótulos e notas ficam em texto.
+   */
+  const ehValor = (t) => /^\(?\s*[+\-−]?\s*(R\$\s*)?\d[\d.,]*\s*%?\s*\)?$/.test(String(t).trim());
+
+  /**
+   * Dados de um slide "Dados (…)" na ordem em que aparecem no slide.
+   * NOTA: os slides não têm estrutura fixa (às vezes o valor vem antes do
+   * rótulo, a variação vem solta), então não tentamos parear rótulo e valor:
+   * cada item é mostrado como está, com números destacados.
+   * @param {{centro:string|null, titulo:string, linhas:string[]}} d
+   * @returns {string} HTML (todo texto escapado)
+   */
+  function blocoDados(d) {
+    // "(Operação)" sozinho é só o complemento do título do slide
+    const linhas = (d.linhas || []).filter((l) => !/^\(\s*[^()\d]{2,30}\s*\)$/.test(l));
+    return `<div class="cmpp-dados">${linhas.map((l) => ehValor(l)
+      ? `<span class="cmpp-v num${/^\(?\s*[-−]/.test(l) ? ' tone-over' : ''}">${esc(l)}</span>`
+      : l.length > 70 ? `<span class="cmpp-nota">${esc(l)}</span>` : `<span class="cmpp-l">${esc(l)}</span>`).join('')}</div>`;
+  }
+
+  /**
+   * Leitura de uma CMP publicada no formato da "Carta do período": resumo do
+   * mês com os números do POT, a visão geral escrita na CMP, cada área com
+   * seus números e a análise da CMP, e os dados apresentados nos slides.
+   *
+   * Rotas: #/cmp/biblioteca/AAAA-MM (POT) e #/gerenciar/cmp/biblioteca/AAAA-MM.
+   * Os números vêm do POT (mesmos cálculos da Carta do período); os textos e
+   * os "dados fora do POT" vêm da CMP publicada.
+   *
+   * @param {Object} ctx - contexto do app
+   * @param {string} mes - "AAAA-MM"
+   * @returns {{title:string, crumbs:Array, html:string, mount:Function}}
+   */
+  function cmpPublicadaPage(ctx, mes) {
+    carregar(); // atualiza em segundo plano; a tela redesenha quando a lista chega
+    const g = P._h.gestao();
+    const voltar = g ? '#/gerenciar/cmp/biblioteca' : '#/cmp/biblioteca';
+    const crumbs = g
+      ? [['Gerenciar POT', '#/gerenciar/pot'], ['Biblioteca de CMPs', voltar], [/^\d{4}-\d{2}$/.test(mes) ? F.monthLabel(mes) : 'CMP']]
+      : [['Carta de Planejamento', '#/cmp'], ['CMPs publicadas', voltar], [/^\d{4}-\d{2}$/.test(mes) ? F.monthLabel(mes) : 'CMP']];
+    const c = /^\d{4}-\d{2}$/.test(mes) ? porMes(mes) : null;
+    if (!c) {
+      const carregando = naPlataforma && publicadas === null;
+      return {
+        title: 'CMP publicada', crumbs,
+        html: `${cmpTabs('biblioteca')}<div class="empty">${carregando ? 'Carregando a CMP…' : `Não há CMP publicada para este mês. <a href="${voltar}" class="text-cloud" style="text-decoration:underline">Ver as CMPs publicadas</a>`}</div>`,
+      };
+    }
+
+    // Números do POT do mês da CMP (só quando o mês tem dados na planilha)
+    const p = F.customPeriod([mes]);
+    const temDados = F.dataMonths.includes(mes);
+    const a = temDados ? F.aggregate(p) : null;
+    const t = a && a.total;
+    const income = temDados ? P._h.incomeForPeriod(p) : null;
+    const result = income === null || !t ? null : income - t.realized;
+    const nomeMes = F.MESES[Number(mes.slice(5)) - 1];
+    const geral = c.geral || [];
+    const dados = c.dados || [];
+    const dadosDe = (id) => dados.filter((d) => d.centro === id);
+    // Destaque: a primeira frase da visão geral escrita pela diretoria
+    const destaque = trecho(geral[0] || '', 200);
+
+    const resumo = `
+      <section aria-labelledby="cmpp-resumo">
+        ${sectionHead('Resumo do mês', `<span id="cmpp-resumo">Visão geral de ${esc(nomeMes)}</span>`)}
+        <div class="cmp-cover">
+          ${t ? `<div class="cmp-summary">
+            <div class="cell"><span class="label">Orçado</span><div class="value num">${U.moneyDisplay(t.planned)}</div></div>
+            <div class="cell"><span class="label">Realizado</span><div class="value num">${U.moneyDisplay(t.realized)}</div></div>
+            <div class="cell"><span class="label">Diferença</span><div class="value num">${U.moneyDisplay(Math.abs(t.devAbs))}</div></div>
+            <div class="cell"><span class="label">Execução</span><div class="value num">${F.pct(t.pct)}</div></div>
+            <div class="cell"><span class="label">Entradas</span><div class="value num">${income === null ? '—' : U.moneyDisplay(income)}</div></div>
+            <div class="cell"><span class="label">Resultado mensal</span><div class="value num ${result !== null && result < 0 ? 'tone-over' : ''}">${result === null ? '—' : esc(F.signedMoney(result))}</div></div>
+          </div>` : `<div class="panel"><p class="body-sm text-fog">Este mês ainda não tem números no POT; abaixo está o texto da CMP.</p></div>`}
+          <div class="inverted" style="display:flex;flex-direction:column;justify-content:space-between;gap:24px">
+            <span class="label">Síntese da diretoria</span>
+            <p class="h2" style="font-size:22px;line-height:1.25">${esc(destaque || 'Análises de cada área, como apresentadas na reunião.')}</p>
+            <p style="font-size:14px;line-height:1.55;color:rgba(255,255,255,.85)">${c.autores ? `Escrita por ${esc(c.autores)}` : 'Diretoria de Operações'}</p>
+          </div>
+        </div>
+      </section>`;
+
+    const visao = geral.length ? `
+      <section class="section" aria-labelledby="cmpp-geral">
+        ${sectionHead('Visão geral', '<span id="cmpp-geral">Como a diretoria leu o mês</span>')}
+        <div class="panel cmpp-texto">${geral.map((x) => `<p>${esc(x)}</p>`).join('')}</div>
+      </section>` : '';
+
+    const grafico = a ? `
+      <section class="section">
+        <div class="panel">
+          <div class="panel-head"><div><span class="label">Planejado × Realizado · ${esc(F.monthLabel(mes))}</span><h2 class="h2" style="margin-top:8px">Performance financeira das áreas</h2></div>
+            <div class="legend"><span><i style="background:var(--steel)"></i>Planejado</span><span><i style="background:var(--brand-blue)"></i>Realizado</span></div></div>
+          ${U.barsChart(Object.values(a.byCenter).sort((x, y) => x.order - y.order))}
+        </div>
+      </section>` : '';
+
+    // Áreas: números do POT à esquerda (como na Carta do período) e o texto da CMP à direita
+    const areas = F.centers.filter((ce) => ce.id !== 'sem-centro' && ((c.centros || {})[ce.id] || dadosDe(ce.id).length || (a && a.byCenter[ce.id] && (a.byCenter[ce.id].planned || a.byCenter[ce.id].realized)))).map((ce) => {
+      const n = a && a.byCenter[ce.id];
+      const top = n ? F.topCategories(p, ce.id, 3) : [];
+      const texto = (c.centros || {})[ce.id];
+      return `<article class="area" id="area-${esc(ce.id)}">
+        <div>
+          ${n ? `<span class="label">${n.categories.filter((x) => x.planned || x.realized).length} categorias com movimento</span>
+          <h3 class="area-name" style="margin-top:10px"><a href="#/centros/${esc(ce.id)}">${esc(ce.name)}</a></h3>
+          <div class="area-pct"><span class="display num">${U.pctDisplay(n.pct)}</span>${U.badge(n)}</div>
+          ${U.bar(n, { size: 'lg' })}
+          <div class="area-vals">
+            <div><span class="label">Planejado</span><div class="v">${F.money(n.planned)}</div></div>
+            <div><span class="label">Realizado</span><div class="v">${F.money(n.realized)}</div></div>
+            <div><span class="label">${n.available >= 0 ? 'Saldo' : 'Excedente'}</span><div class="v">${F.money(Math.abs(n.available))}</div></div>
+          </div>
+          <div class="topcats">
+            <span class="label label-strong" style="display:block;margin-bottom:6px">Principais categorias</span>
+            ${top.length ? top.map((x) => `<div class="topcat" role="button" tabindex="0" data-opencat="${esc(x.id)}"><span class="nm">${esc(x.name)}</span><span class="delta ${x.devPct !== null && x.devPct > 0 ? 'tone-over' : 'text-fog'}">${x.devPct === null ? 'Não orçado' : esc(F.signedPct(x.devPct))}</span><span class="r">${F.money(x.realized)}</span></div>`).join('') : '<p class="text-fog body-sm">Sem gastos no mês.</p>'}
+          </div>` : `<h3 class="area-name">${esc(ce.name)}</h3><p class="body-sm text-fog" style="margin-top:8px">Sem números do POT para este mês.</p>`}
+        </div>
+        <div class="analysis">
+          <div class="analysis-meta"><span class="label label-strong">Análise da CMP</span>
+            <span class="label source-dot manual">Apresentada pela diretoria</span></div>
+          ${texto ? String(texto).split('\n\n').map((x) => `<p class="analysis-text">${esc(x)}</p>`).join('') : '<p class="analysis-text draft">A CMP não traz análise escrita para esta área.</p>'}
+          ${dadosDe(ce.id).map((d) => `<div class="cmpp-dados-box"><span class="label label-strong">${esc(/^dados$/i.test(d.titulo.trim()) ? `Dados (${ce.name})` : d.titulo)} · dados apresentados</span>${blocoDados(d)}</div>`).join('')}
+        </div>
+      </article>`;
+    }).join('');
+
+    // Slides de dados sem centro identificado e trechos fora do padrão
+    const soltos = dados.filter((d) => !d.centro || !F.centerById[d.centro]);
+    const extras = `
+      ${soltos.length ? `<section class="section" aria-labelledby="cmpp-dados">
+        ${sectionHead('Dados apresentados', '<span id="cmpp-dados">Números da CMP que não estão no POT</span>')}
+        ${soltos.map((d) => `<div class="panel cmpp-dados-box"><span class="label label-strong">${esc(d.titulo)}</span>${blocoDados(d)}</div>`).join('')}
+      </section>` : ''}
+      ${(c.outros || []).length ? `<section class="section" aria-labelledby="cmpp-outros">
+        ${sectionHead('Considerações', '<span id="cmpp-outros">Outros trechos da carta</span>')}
+        <div class="panel cmpp-texto">${c.outros.map((x) => `<p>${esc(x)}</p>`).join('')}</div>
+      </section>` : ''}`;
+
+    const acoes = `${c.link && LINK_RE.test(c.link) ? `<a class="btn btn-ghost" href="${esc(c.link)}" target="_blank" rel="noopener noreferrer">${I('external')} Abrir slides</a>` : ''}
+      <a class="btn btn-quiet" href="${voltar}">← Todas as CMPs</a>`;
+    const html = `
+      ${cmpTabs('biblioteca')}
+      ${pageHead(`CMPs publicadas / ${esc(F.monthLabel(mes))}`, 'Carta Mensal de Planejamento',
+        `${esc(F.monthLabel(mes))} — como apresentada pela Diretoria de Operações${c.autores ? ` · ${esc(c.autores)}` : ''}. ${c.nSlides || '?'} slides${c.enviadaEm ? ` · publicada em ${esc(c.enviadaEm)}` : ''}.`,
+        `<span class="chip chip-ok">Publicada</span>${acoes}`)}
+      ${resumo}${visao}${grafico}
+      ${areas ? `<section class="section" aria-labelledby="cmpp-areas">
+        ${sectionHead('Performance das áreas', '<span id="cmpp-areas">Números do POT e a análise da CMP</span>', dados.length ? `<span class="label">${dados.length} ${dados.length === 1 ? 'slide' : 'slides'} de dados fora do POT</span>` : '')}
+        ${areas}
+      </section>` : ''}
+      ${extras}`;
+
+    return {
+      title: `CMP de ${F.monthLabel(mes)}`, crumbs, html,
+      mount(view) {
+        const abrir = (el) => P._h.openCategory(el.dataset.opencat, p);
+        view.addEventListener('click', (e) => { const oc = e.target.closest('[data-opencat]'); if (oc) abrir(oc); });
+        view.addEventListener('keydown', (e) => {
+          const oc = e.target.closest('[data-opencat]');
+          if (oc && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); abrir(oc); }
+        });
+      },
+    };
   }
 
   /** Lista de cartões, ou estado de carregamento/erro/vazio. */
   function grade(lista, o, vazioMsg) {
     const aviso = erroLista ? `<p class="body-sm tone-over" style="margin-bottom:var(--s12)">${esc(erroLista)}</p>` : '';
     if (naPlataforma && publicadas === null) return '<div class="empty">Carregando as CMPs publicadas…</div>';
-    return `${aviso}<div class="bib-grid">${lista.map((c) => cartao(c, { ...o, aberto: o.abrir === c.mes })).join('') || `<div class="empty">${vazioMsg}</div>`}</div>`;
+    return `${aviso}<div class="bib-grid">${lista.map((c) => cartao(c, o)).join('') || `<div class="empty">${vazioMsg}</div>`}</div>`;
   }
 
   /**
@@ -496,31 +671,29 @@
   }
 
   /**
-   * Consulta (aba POT): as CMPs da biblioteca para leitura. `?mes=AAAA-MM`
-   * abre direto a carta daquele mês.
+   * Consulta (aba POT): lista das CMPs publicadas; "Ler a carta" abre a tela
+   * completa (#/cmp/biblioteca/AAAA-MM). Links antigos com `?mes=AAAA-MM`
+   * são levados direto para essa tela.
    * @param {Object} ctx
    * @param {{mes?:string}} [query]
    */
   function cmpsLeituraPage(ctx, query = {}) {
+    if (query.mes && /^\d{4}-\d{2}$/.test(query.mes)) {
+      location.replace(rotaCarta(query.mes));
+      return { title: 'CMPs publicadas', crumbs: [['CMPs publicadas']], html: '' };
+    }
     carregar(); // atualiza em segundo plano; a tela redesenha se algo mudou
     // Na plataforma só existem publicadas; fora dela, as locais aparecem só para quem as guardou
     const lista = todas();
     const html = `
       ${cmpTabs('biblioteca')}
       ${pageHead('Carta de Planejamento / CMPs', 'CMPs publicadas', 'As Cartas Mensais de Planejamento apresentadas pela Diretoria de Operações, com a análise de cada área.')}
-      ${grade(lista, { abrir: query.mes }, 'Nenhuma CMP publicada ainda. Elas aparecem aqui quando a Gerência Financeira envia os slides.')}`;
-    return {
-      title: 'CMPs publicadas', crumbs: [['Carta de Planejamento', '#/cmp'], ['CMPs publicadas']], html,
-      mount(view) {
-        // Link direto para um mês: rola até a carta (já aberta)
-        const alvo = query.mes && view.querySelector(`#cmp-${CSS.escape(query.mes)}`);
-        if (alvo) alvo.scrollIntoView({ block: 'start' });
-      },
-    };
+      ${grade(lista, {}, 'Nenhuma CMP publicada ainda. Elas aparecem aqui quando a Gerência Financeira envia os slides.')}`;
+    return { title: 'CMPs publicadas', crumbs: [['Carta de Planejamento', '#/cmp'], ['CMPs publicadas']], html };
   }
 
   window.CmpBiblioteca = { lerPptx, interpretarCmp, todas, porMes, contexto, trecho, salvar, remover, carregar };
   // Já busca as publicadas ao abrir o painel: a IA e o atalho da Carta usam porMes() sem esperar
   carregar();
-  Object.assign(window.Pages, { bibliotecaPage, cmpsLeituraPage });
+  Object.assign(window.Pages, { bibliotecaPage, cmpsLeituraPage, cmpPublicadaPage });
 })();

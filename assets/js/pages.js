@@ -922,7 +922,7 @@
           <div><span class="label">Apresentada pela Diretoria de Operações</span>
             <p class="h3" style="margin-top:6px">${pubs.length === 1 ? `CMP de ${esc(F.monthLabel(pubs[0].mes))}` : `${pubs.length} CMPs publicadas neste período`}</p>
             <p class="body-sm">${esc(B.trecho((pubs[0].geral || []).join(' '), 220) || 'Análises de cada área, como apresentadas na reunião.')}</p></div>
-          <a class="btn btn-ghost btn-sm" href="#/cmp/biblioteca?mes=${esc(pubs[0].mes)}">Ler a carta <span class="arr">→</span></a>
+          <a class="btn btn-ghost btn-sm" href="${gestao() ? '#/gerenciar/cmp/biblioteca' : '#/cmp/biblioteca'}/${esc(pubs[0].mes)}">Ler a carta <span class="arr">→</span></a>
         </div></section>` : '';
       })()}
       <section class="section">
@@ -1173,6 +1173,6 @@
   window.Pages = {
     overview, centersIndex, centerPage, potPage, cmpPage, txPage, settingsPage, profilePage, notFound, openCategory, openTx, openItem,
     // utilidades compartilhadas com pages-planilha.js
-    _h: { pageHead, sectionHead, knownCategories, sheetCenterName, IMPORTANCIAS, OBRIGATORIEDADES, evoPeriod, cmpTabs, gestao, incomeForPeriod },
+    _h: { pageHead, sectionHead, knownCategories, sheetCenterName, IMPORTANCIAS, OBRIGATORIEDADES, evoPeriod, cmpTabs, gestao, incomeForPeriod, openCategory },
   };
 })();

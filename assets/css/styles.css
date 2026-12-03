@@ -1565,3 +1565,18 @@ legend { padding: 0; }
 /* Atalho "CMP oficial" na Carta do período */
 .cmp-oficial { display: flex; align-items: center; gap: var(--s16); flex-wrap: wrap; }
 .cmp-oficial > div { flex: 1 1 320px; min-width: 0; }
+
+/* Leitura de uma CMP publicada (#/cmp/biblioteca/AAAA-MM), no formato da Carta do período */
+.bib-ler { width: fit-content; }
+.bib-ler svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.cmpp-texto { display: grid; gap: var(--s12); }
+.cmpp-texto p { color: var(--silver); font-size: 15px; line-height: 1.7; max-width: 860px; }
+.analysis .analysis-text + .analysis-text { margin-top: var(--s12); }
+.cmpp-dados-box { display: grid; gap: var(--s8); margin-top: var(--s16); padding-top: var(--s12); border-top: 1px solid var(--line, rgba(255, 255, 255, 0.08)); }
+.panel.cmpp-dados-box { margin-top: 0; border-top: 0; padding-top: var(--s16); }
+.panel.cmpp-dados-box + .panel.cmpp-dados-box { margin-top: var(--s12); }
+/* Itens na ordem do slide: números em destaque, rótulos e notas em texto */
+.cmpp-dados { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+.cmpp-v { font-size: 20px; font-weight: 600; color: var(--pure); }
+.cmpp-l { font-size: 13px; color: var(--cloud); }
+.cmpp-nota { flex-basis: 100%; font-size: 12px; color: var(--ash); line-height: 1.5; }
