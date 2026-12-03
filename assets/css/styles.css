@@ -1570,6 +1570,11 @@ legend { padding: 0; }
 .bib-ler { width: fit-content; }
 .bib-ler svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; }
 .cmpp-texto { display: grid; gap: var(--s12); }
+/* Visão do Diretor de Operações e do Gerente Financeiro, lado a lado */
+.cmpp-visoes { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: var(--s16); }
+.cmpp-visao { display: grid; gap: var(--s8); align-content: start; }
+.cmpp-quem { margin-bottom: var(--s4, 4px); }
+@media (max-width: 760px) { .cmpp-visoes { grid-template-columns: minmax(0, 1fr); } }
 .cmpp-texto p { color: var(--silver); font-size: 15px; line-height: 1.7; max-width: 860px; }
 .analysis .analysis-text + .analysis-text { margin-top: var(--s12); }
 .cmpp-dados-box { display: grid; gap: var(--s8); margin-top: var(--s16); padding-top: var(--s12); border-top: 1px solid var(--line, rgba(255, 255, 255, 0.08)); }

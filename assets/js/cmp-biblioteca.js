@@ -181,12 +181,21 @@
    *
    * @param {Array<{n:number, linhas:string[]}>} slides
    * @param {string} nomeArquivo
-   * @returns {{mes:string|null, titulo:string, autores:string, geral:string[], centros:Object<string,string>, dados:Array<{centro:string|null, titulo:string, linhas:string[]}>, outros:string[], nSlides:number}}
+   * `visoes` separa a visão do Diretor de Operações (slide "… - DOPER") e a do
+   * Gerente Financeiro ("… - GERFIN"), com o nome tirado do slide de agradecimentos.
+   * @returns {{mes:string|null, titulo:string, autores:string, geral:string[], visoes:Array<{papel:'diretor'|'gerente', nome:string, textos:string[]}>, centros:Object<string,string>, dados:Array<{centro:string|null, titulo:string, linhas:string[]}>, outros:string[], nSlides:number}}
    */
   function interpretarCmp(slides, nomeArquivo) {
     const capa = slides[0] ? slides[0].linhas : [];
     const autores = (capa.find((l) => /escrit[ao] por/i.test(l)) || '').replace(/^.*?por:?\s*/i, '');
-    const res = { mes: mesDe(capa.join(' ')) || mesDe(nomeArquivo), titulo: capa[0] || nomeArquivo, autores, geral: [], centros: {}, dados: [], outros: [], nSlides: slides.length };
+    const res = { mes: mesDe(capa.join(' ')) || mesDe(nomeArquivo), titulo: capa[0] || nomeArquivo, autores, geral: [], visoes: [], centros: {}, dados: [], outros: [], nSlides: slides.length };
+    // Nomes por cargo: o slide de agradecimentos traz "Nome | Diretor de Operações | Nome | Gerente Financeiro"
+    const nomes = {};
+    slides.forEach((s) => s.linhas.forEach((l, i) => {
+      if (i === 0) return;
+      if (/^diretor(a)? de opera/i.test(l) && !nomes.diretor) nomes.diretor = s.linhas[i - 1];
+      if (/^gerente financeir/i.test(l) && !nomes.gerente) nomes.gerente = s.linhas[i - 1];
+    }));
     slides.slice(1).forEach((s) => {
       const L = s.linhas;
       const corpo = L.filter((l) => l.length > 120); // parágrafos de análise; rótulos de gráfico são curtos
@@ -195,6 +204,14 @@
       const titulo = L.find((l) => l.length <= 80 && /an[aá]lise|vis[aã]o geral|^dados|considera|panorama|distribui/i.test(l)) || L[0] || '';
       if (/vis[aã]o geral|considera[cç][oõ]es|distribui[cç][aã]o|panorama/i.test(titulo) && corpo.length) {
         res.geral.push(...corpo);
+        // "Visão Geral (Mês) - DOPER" = visão do Diretor de Operações; "- GERFIN" = do Gerente Financeiro.
+        // NOTA: os textos continuam também em `geral` (a IA e CMPs antigas usam só esse campo).
+        const papel = /vis[aã]o geral/i.test(titulo) && (/doper|diretor/i.test(titulo) ? 'diretor' : /gerfin|gerente|financ/i.test(titulo) ? 'gerente' : null);
+        if (papel) {
+          const v = res.visoes.find((x) => x.papel === papel);
+          if (v) v.textos.push(...corpo);
+          else res.visoes.push({ papel, nome: nomes[papel] || '', textos: [...corpo] });
+        }
       } else if (/an[aá]lise/i.test(titulo) && corpo.length) {
         const id = centroDe(titulo);
         if (id) res.centros[id] = [res.centros[id], ...corpo].filter(Boolean).join('\n\n');
@@ -206,6 +223,8 @@
         res.outros.push(...corpo);
       }
     });
+    // O slide de agradecimentos pode vir depois das visões: completa os nomes
+    res.visoes.forEach((v) => { if (!v.nome) v.nome = nomes[v.papel] || ''; });
     return res;
   }
 
@@ -244,7 +263,7 @@
     const c = (r && r.content) || {};
     return {
       mes: r.month, titulo: r.title, autores: r.authors || '', arquivo: r.fileName || '', link: r.slidesUrl || '',
-      nSlides: c.nSlides || 0, geral: c.geral || [], centros: c.centros || {}, dados: c.dados || [], outros: c.outros || [],
+      nSlides: c.nSlides || 0, geral: c.geral || [], visoes: c.visoes || [], centros: c.centros || {}, dados: c.dados || [], outros: c.outros || [],
       enviadaPor: r.publishedByName || '', enviadaEm: dataBr(r.updatedAt), origem: 'plataforma',
     };
   }
@@ -290,7 +309,7 @@
   function paraPlataforma(cmp) {
     return {
       month: cmp.mes, title: cmp.titulo || '', authors: cmp.autores || '', fileName: cmp.arquivo || '', slidesUrl: cmp.link || '',
-      content: { nSlides: cmp.nSlides || 0, geral: cmp.geral || [], centros: cmp.centros || {}, dados: cmp.dados || [], outros: cmp.outros || [] },
+      content: { nSlides: cmp.nSlides || 0, geral: cmp.geral || [], visoes: cmp.visoes || [], centros: cmp.centros || {}, dados: cmp.dados || [], outros: cmp.outros || [] },
     };
   }
 
@@ -463,14 +482,10 @@
     const geral = c.geral || [];
     const dados = c.dados || [];
     const dadosDe = (id) => dados.filter((d) => d.centro === id);
-    // Destaque: a primeira frase da visão geral escrita pela diretoria
-    const destaque = trecho(geral[0] || '', 200);
-
     const resumo = `
       <section aria-labelledby="cmpp-resumo">
         ${sectionHead('Resumo do mês', `<span id="cmpp-resumo">Visão geral de ${esc(nomeMes)}</span>`)}
-        <div class="cmp-cover">
-          ${t ? `<div class="cmp-summary">
+        ${t ? `<div class="cmp-summary">
             <div class="cell"><span class="label">Orçado</span><div class="value num">${U.moneyDisplay(t.planned)}</div></div>
             <div class="cell"><span class="label">Realizado</span><div class="value num">${U.moneyDisplay(t.realized)}</div></div>
             <div class="cell"><span class="label">Diferença</span><div class="value num">${U.moneyDisplay(Math.abs(t.devAbs))}</div></div>
@@ -478,18 +493,26 @@
             <div class="cell"><span class="label">Entradas</span><div class="value num">${income === null ? '—' : U.moneyDisplay(income)}</div></div>
             <div class="cell"><span class="label">Resultado mensal</span><div class="value num ${result !== null && result < 0 ? 'tone-over' : ''}">${result === null ? '—' : esc(F.signedMoney(result))}</div></div>
           </div>` : `<div class="panel"><p class="body-sm text-fog">Este mês ainda não tem números no POT; abaixo está o texto da CMP.</p></div>`}
-          <div class="inverted" style="display:flex;flex-direction:column;justify-content:space-between;gap:24px">
-            <span class="label">Síntese da diretoria</span>
-            <p class="h2" style="font-size:22px;line-height:1.25">${esc(destaque || 'Análises de cada área, como apresentadas na reunião.')}</p>
-            <p style="font-size:14px;line-height:1.55;color:rgba(255,255,255,.85)">${c.autores ? `Escrita por ${esc(c.autores)}` : 'Diretoria de Operações'}</p>
-          </div>
-        </div>
       </section>`;
 
-    const visao = geral.length ? `
+    // Visão do Diretor de Operações e do Gerente Financeiro lado a lado; o restante
+    // da visão geral (distribuição dos gastos, considerações) vem logo abaixo.
+    // CMPs publicadas antes da separação não têm `visoes`: mostram só a visão geral.
+    const CARGO = { diretor: 'Diretor de Operações', gerente: 'Gerente Financeiro' };
+    const visoes = (c.visoes || []).filter((v) => CARGO[v.papel] && (v.textos || []).length)
+      .sort((x, y) => (x.papel === 'diretor' ? -1 : 1) - (y.papel === 'diretor' ? -1 : 1));
+    const jaNasVisoes = new Set(visoes.flatMap((v) => v.textos));
+    const resto = geral.filter((x) => !jaNasVisoes.has(x));
+    const visao = visoes.length || resto.length ? `
       <section class="section" aria-labelledby="cmpp-geral">
         ${sectionHead('Visão geral', '<span id="cmpp-geral">Como a diretoria leu o mês</span>')}
-        <div class="panel cmpp-texto">${geral.map((x) => `<p>${esc(x)}</p>`).join('')}</div>
+        ${visoes.length ? `<div class="cmpp-visoes">${visoes.map((v) => `
+          <article class="panel cmpp-visao">
+            <span class="label label-strong">Visão do ${CARGO[v.papel]}</span>
+            ${v.nome ? `<p class="h3 cmpp-quem">${esc(v.nome)}</p>` : ''}
+            <div class="cmpp-texto">${v.textos.map((x) => `<p>${esc(x)}</p>`).join('')}</div>
+          </article>`).join('')}</div>` : ''}
+        ${resto.length ? `<div class="panel cmpp-texto"${visoes.length ? ' style="margin-top:var(--s16)"' : ''}>${resto.map((x) => `<p>${esc(x)}</p>`).join('')}</div>` : ''}
       </section>` : '';
 
     const grafico = a ? `
@@ -531,17 +554,14 @@
       </article>`;
     }).join('');
 
-    // Slides de dados sem centro identificado e trechos fora do padrão
+    // Slides de dados sem centro identificado. NOTA: "outros trechos" (texto fora
+    // do padrão da CMP, ex.: introdução) não aparecem nesta tela, por decisão da
+    // Gerência Financeira; continuam guardados e disponíveis para a IA.
     const soltos = dados.filter((d) => !d.centro || !F.centerById[d.centro]);
-    const extras = `
-      ${soltos.length ? `<section class="section" aria-labelledby="cmpp-dados">
+    const extras = soltos.length ? `<section class="section" aria-labelledby="cmpp-dados">
         ${sectionHead('Dados apresentados', '<span id="cmpp-dados">Números da CMP que não estão no POT</span>')}
         ${soltos.map((d) => `<div class="panel cmpp-dados-box"><span class="label label-strong">${esc(d.titulo)}</span>${blocoDados(d)}</div>`).join('')}
-      </section>` : ''}
-      ${(c.outros || []).length ? `<section class="section" aria-labelledby="cmpp-outros">
-        ${sectionHead('Considerações', '<span id="cmpp-outros">Outros trechos da carta</span>')}
-        <div class="panel cmpp-texto">${c.outros.map((x) => `<p>${esc(x)}</p>`).join('')}</div>
-      </section>` : ''}`;
+      </section>` : '';
 
     const acoes = `${c.link && LINK_RE.test(c.link) ? `<a class="btn btn-ghost" href="${esc(c.link)}" target="_blank" rel="noopener noreferrer">${I('external')} Abrir slides</a>` : ''}
       <a class="btn btn-quiet" href="${voltar}">← Todas as CMPs</a>`;
