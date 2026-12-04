@@ -87,14 +87,9 @@ window.Embed = (function () {
     h.className = 'h2';
     h.textContent = 'Este painel não pode ser exibido aqui.';
     const p = document.createElement('p');
-    p.textContent = 'O Painel Financeiro só pode ser incorporado pela plataforma interna da Empresa JR.';
-    const a = document.createElement('a');
-    a.className = 'btn btn-ghost';
-    a.href = location.origin + location.pathname;
-    a.target = '_blank';
-    a.rel = 'noopener';
-    a.textContent = 'Abrir o painel em uma nova aba';
-    box.append(h, p, a);
+    p.textContent = 'O Painel Financeiro só pode ser acessado pela plataforma interna da Empresa JR.';
+    // NOTA: sem link para abrir o painel em nova aba — o acesso é só pela plataforma
+    box.append(h, p);
     document.body.replaceChildren(box);
   }
 
