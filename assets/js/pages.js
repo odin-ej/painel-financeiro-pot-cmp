@@ -653,7 +653,7 @@
     const html = `
       ${pageHead(`Planejamento orçamentário / ${F.periodShort(p)}`, 'Planejamento Orçamentário',
         `O POT de ${esc(F.periodRange(p))}: quanto cada centro planejou gastar, item por item, e como está a execução.`,
-        `${gestao() ? '<a class="btn btn-primary" href="#/gerenciar/construir">Construir orçamento <span class="arr">→</span></a>' : '<a class="btn btn-ghost" href="#/gerenciar/pot">Gerenciar POT <span class="arr">→</span></a>'}<div class="seg" role="group" aria-label="Modo de visualização"><button data-mode="manager" aria-pressed="${mode === 'manager'}">Gerencial</button><button data-mode="detailed" aria-pressed="${mode === 'detailed'}">Detalhada</button></div>`)}
+        `${gestao() ? '<a class="btn btn-primary" href="#/gerenciar/construir">Construir orçamento <span class="arr">→</span></a>' : (window.Embed && window.Embed.ativo ? '' /* na plataforma, a gestão é a aba "Gerenciar POT" */ : '<a class="btn btn-ghost" href="#/gerenciar/pot">Gerenciar POT <span class="arr">→</span></a>')}<div class="seg" role="group" aria-label="Modo de visualização"><button data-mode="manager" aria-pressed="${mode === 'manager'}">Gerencial</button><button data-mode="detailed" aria-pressed="${mode === 'detailed'}">Detalhada</button></div>`)}
       <div class="stat-strip" style="margin-bottom:var(--s48)">
         <div class="cell"><span class="label">Orçamento total</span><div class="value num">${U.moneyDisplay(t.planned)}</div></div>
         <div class="cell"><span class="label">Realizado</span><div class="value num">${U.moneyDisplay(t.realized)}</div></div>
@@ -750,34 +750,64 @@
   /* CMP — Carta Mensal de Planejamento                                  */
   /* ------------------------------------------------------------------ */
 
-  /** Mês padrão da CMP: mês do período global ou a última carta com análises salvas. */
-  function defaultCmpMonth(ctx) {
-    const p = ctx.state.period;
-    if (p.kind === 'month') return `${p.year}-${String(p.month).padStart(2, '0')}`;
-    const ms = F.periodMonths(p);
-    const withAnalyses = ms.filter((m) => F.D.analyses.some((x) => x.month === m));
-    return withAnalyses.length ? withAnalyses[withAnalyses.length - 1] : ms[ms.length - 1];
+  /**
+   * Abas internas da CMP — "Carta" e "IA" — no mesmo visual de abas da plataforma.
+   * Consulta: Carta do período | Gerar CMP com IA.
+   * Gestão:   Análises por centro | Gestor de IA.
+   * @param {'carta'|'ia'} ativa
+   * @returns {string} HTML
+   */
+  function cmpTabs(ativa) {
+    const g = gestao();
+    const abas = g
+      ? [['carta', 'Análises por centro', '#/gerenciar/cmp', 'edit'], ['ia', 'Gestor de IA', '#/gerenciar/cmp/ia', 'spark'], ['biblioteca', 'Biblioteca de CMPs', '#/gerenciar/cmp/biblioteca', 'book']]
+      : [['carta', 'Carta do período', '#/cmp', 'chart'], ['biblioteca', 'CMPs publicadas', '#/cmp/biblioteca', 'book'], ['ia', 'Gerar CMP com IA', '#/cmp/gerar', 'spark']];
+    return `<nav class="page-tabs" aria-label="Seções da CMP">${abas.map(([k, l, h, ic]) =>
+      `<a href="${h}"${k === ativa ? ' aria-current="page"' : ''}>${I(ic)}${l}${k === 'ia' ? '<span class="tag-beta">Protótipo</span>' : ''}</a>`).join('')}</nav>`;
   }
 
-  function cmpPage(ctx, monthParam) {
-    const month = monthParam && F.dataMonths.includes(monthParam) ? monthParam : defaultCmpMonth(ctx);
-    const p = { kind: 'month', year: Number(month.slice(0, 4)), month: Number(month.slice(5)) };
+  /**
+   * Soma as entradas (planilha de indicadores) dos meses do período.
+   * @param {Period} p
+   * @returns {number|null} null quando nenhum mês do período tem entrada registrada
+   */
+  function incomeForPeriod(p) {
+    const vals = F.periodMonths(p).map(F.incomeFor).filter((v) => v !== null);
+    return vals.length ? vals.reduce((s, v) => s + v, 0) : null;
+  }
+
+  /**
+   * CMP — Carta de Planejamento do período global.
+   *
+   * Segue o mesmo período escolhido na Visão Geral e nas outras abas:
+   *  - mês → Carta Mensal clássica, com as análises salvas de cada centro;
+   *  - trimestre, ano ou vários meses → carta do período somado, com o
+   *    rascunho automático de cada centro (análises salvas são mensais, então
+   *    a edição só aparece quando o período é um mês).
+   *
+   * @param {Object} ctx - contexto do app (state, setPeriod, render)
+   * @returns {{title:string, crumbs:Array, html:string, mount:Function}}
+   */
+  function cmpPage(ctx) {
+    const p = ctx.state.period;
+    const single = p.kind === 'month';
+    const month = single ? `${p.year}-${String(p.month).padStart(2, '0')}` : null;
     const a = F.aggregate(p);
     const t = a.total;
-    const income = F.incomeFor(month);
+    const income = incomeForPeriod(p);
     const result = income === null ? null : income - t.realized;
     const pan = F.panorama(p);
-    const nomeMes = F.MESES[p.month - 1];
-    const publicada = F.centers.every((ce) => F.getAnalysis(month, ce.id));
+    const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+    const nomeP = single ? F.MESES[p.month - 1] : F.periodPhrase(p);
+    const publicada = single && F.centers.every((ce) => F.getAnalysis(month, ce.id));
     const tops = F.topSpending(p, 6);
     const centersOver = Object.values(a.byCenter).filter((c) => c.status === 'over');
 
-    const monthOpts = F.dataMonths.filter((m) => m <= F.lastMonth).map((m) => ({ value: m, label: F.monthLabel(m) })).reverse();
-
-    // Síntese editorial derivada (cartão invertido)
-    const sintese = t.devAbs <= 0
-      ? `${nomeMes.charAt(0).toUpperCase() + nomeMes.slice(1)} fechou ${F.money(-t.devAbs)} abaixo do orçamento.`
-      : `${nomeMes.charAt(0).toUpperCase() + nomeMes.slice(1)} fechou ${F.money(t.devAbs)} acima do orçamento.`;
+    // Síntese editorial derivada (cartão de destaque)
+    const sentido = t.devAbs <= 0 ? 'abaixo' : 'acima';
+    const sintese = single
+      ? `${cap(nomeP)} fechou ${F.money(Math.abs(t.devAbs))} ${sentido} do orçamento.`
+      : `Em ${nomeP}, os gastos ficaram ${F.money(Math.abs(t.devAbs))} ${sentido} do orçamento.`;
     const sinteseSub = centersOver.length
       ? `${centersOver.map((c) => esc(c.name)).join(' e ')} ${centersOver.length > 1 ? 'ficaram' : 'ficou'} acima do planejado${pan.acima.length ? `, puxado${centersOver.length > 1 ? 's' : ''} por ${esc(pan.acima.sort((x, y) => y.devAbs - x.devAbs)[0].name)}` : ''}; as demais áreas compensaram.`
       : 'Todas as áreas ficaram dentro do orçamento planejado.';
@@ -785,12 +815,15 @@
     const areaHtml = F.centers.map((ce) => {
       const c = a.byCenter[ce.id];
       const top = F.topCategories(p, ce.id, 3);
-      const saved = F.getAnalysis(month, ce.id);
+      const saved = single ? F.getAnalysis(month, ce.id) : null;
       const draft = F.draftAnalysis(p, ce.id);
+      const fonte = saved
+        ? (saved.source === 'ai' ? 'Gerada por IA · revisar' : `Escrita por ${esc(saved.author)} · ${F.date(saved.updatedAt)}`)
+        : single ? 'Rascunho automático · dados do mês' : 'Rascunho automático · período somado';
       return `<article class="area" id="area-${ce.id}">
         <div>
           <span class="label">${c.categories.filter((x) => x.planned || x.realized).length} categorias com movimento</span>
-          <h3 class="area-name" style="margin-top:10px"><a href="#/centros/${ce.id}" data-setmonth>${esc(ce.name)}</a></h3>
+          <h3 class="area-name" style="margin-top:10px"><a href="#/centros/${ce.id}">${esc(ce.name)}</a></h3>
           <div class="area-pct"><span class="display num">${U.pctDisplay(c.pct)}</span>${U.badge(c)}</div>
           ${U.bar(c, { size: 'lg' })}
           <div class="area-vals">
@@ -800,28 +833,32 @@
           </div>
           <div class="topcats">
             <span class="label label-strong" style="display:block;margin-bottom:6px">Principais categorias</span>
-            ${top.length ? top.map((x) => `<div class="topcat" role="button" tabindex="0" data-opencat="${x.id}"><span class="nm">${esc(x.name)}</span><span class="delta ${x.devPct !== null && x.devPct > 0 ? 'tone-over' : 'text-fog'}">${x.devPct === null ? 'NÃO ORÇADO' : esc(F.signedPct(x.devPct))}</span><span class="r">${F.money(x.realized)}</span></div>`).join('') : '<p class="text-fog body-sm">Sem gastos no mês.</p>'}
+            ${top.length ? top.map((x) => `<div class="topcat" role="button" tabindex="0" data-opencat="${x.id}"><span class="nm">${esc(x.name)}</span><span class="delta ${x.devPct !== null && x.devPct > 0 ? 'tone-over' : 'text-fog'}">${x.devPct === null ? 'Não orçado' : esc(F.signedPct(x.devPct))}</span><span class="r">${F.money(x.realized)}</span></div>`).join('') : '<p class="text-fog body-sm">Sem gastos no período.</p>'}
           </div>
         </div>
         <div class="analysis" data-analysis="${ce.id}">
-          <div class="analysis-meta"><span class="label label-strong">Análise do mês</span>
-            <span class="label source-dot ${saved ? (saved.source === 'ai' ? 'ai' : 'manual') : ''}">${saved ? (saved.source === 'ai' ? 'Gerada por IA · revisar' : `Escrita por ${esc(saved.author)} · ${F.date(saved.updatedAt)}`) : 'Rascunho automático · dados do mês'}</span></div>
+          <div class="analysis-meta"><span class="label label-strong">Análise ${single ? 'do mês' : 'do período'}</span>
+            <span class="label source-dot ${saved ? (saved.source === 'ai' ? 'ai' : 'manual') : ''}">${fonte}</span></div>
           <p class="analysis-text${saved ? '' : ' draft'}">${esc(saved ? saved.text : draft)}</p>
           ${gestao() ? `<div class="analysis-actions">
-            <button class="btn btn-ghost btn-sm" data-edit="${ce.id}">${I('edit')} ${saved ? 'Editar análise' : 'Adicionar análise'}</button>
-            <button class="btn btn-quiet btn-sm" data-ai="${ce.id}" aria-disabled="true" data-tip="${esc('<div class="tt">Geração por IA</div><div class="tr">Prevista para integração futura. Hoje o rascunho é derivado automaticamente dos dados.</div>')}">${I('spark')} Gerar com IA</button>
+            ${single
+              ? `<button class="btn btn-ghost btn-sm" data-edit="${ce.id}">${I('edit')} ${saved ? 'Editar análise' : 'Adicionar análise'}</button>`
+              : `<span class="body-sm text-fog">Análises são salvas por mês — escolha um mês no seletor para editar.</span>`}
+            <a class="btn btn-quiet btn-sm" href="#/gerenciar/cmp/ia?centro=${ce.id}">${I('spark')} Gerar com IA</a>
           </div>` : ''}
         </div>
       </article>`;
     }).join('');
 
+    const titulo = single ? 'Carta Mensal de Planejamento' : 'Carta de Planejamento';
     const html = `
-      ${pageHead(`Carta mensal de planejamento / ${F.periodShort(p)}`, 'Carta Mensal de Planejamento',
-        `${esc(F.monthLabel(month))} — gerada a partir do POT e dos lançamentos. Diretoria de Operações · Gerência Financeira.`,
-        `${U.select('cmp-month', monthOpts, month, { label: 'Mês da carta' })}<span class="chip">${publicada ? 'Publicada' : 'Rascunho'}</span>${gestao() ? '' : `<a class="btn btn-ghost" href="#/gerenciar/cmp/${month}">Escrever análises <span class="arr">→</span></a>`}`)}
+      ${cmpTabs('carta')}
+      ${pageHead(`Carta de planejamento / ${F.periodShort(p)}`, titulo,
+        `${esc(F.periodLabel(p))} — gerada a partir do POT e dos lançamentos. Diretoria de Operações · Gerência Financeira. Troque o período no seletor acima: ele vale para todas as abas.`,
+        `${single ? `<span class="chip">${publicada ? 'Publicada' : 'Rascunho'}</span>` : `<span class="chip">${F.periodMonths(p).length} meses somados</span>`}${gestao() ? '' : '<a class="btn btn-ghost" href="#/gerenciar/cmp">Escrever análises <span class="arr">→</span></a>'}`)}
 
       <section aria-labelledby="sec-resumo">
-        ${sectionHead('Resumo do mês', `<span id="sec-resumo">Visão geral de ${esc(nomeMes)}</span>`)}
+        ${sectionHead(single ? 'Resumo do mês' : 'Resumo do período', `<span id="sec-resumo">Visão geral de ${esc(nomeP)}</span>`)}
         <div class="cmp-cover">
           <div class="cmp-summary">
             <div class="cell"><span class="label">Orçado</span><div class="value num">${U.moneyDisplay(t.planned)}</div></div>
@@ -829,12 +866,12 @@
             <div class="cell"><span class="label">Diferença</span><div class="value num">${U.moneyDisplay(Math.abs(t.devAbs))}</div></div>
             <div class="cell"><span class="label">Execução</span><div class="value num">${F.pct(t.pct)}</div></div>
             <div class="cell"><span class="label">Entradas</span><div class="value num">${income === null ? '—' : U.moneyDisplay(income)}</div></div>
-            <div class="cell"><span class="label">Resultado mensal</span><div class="value num ${result !== null && result < 0 ? 'tone-over' : ''}">${result === null ? '—' : esc(F.signedMoney(result))}</div></div>
+            <div class="cell"><span class="label">Resultado ${single ? 'mensal' : 'do período'}</span><div class="value num ${result !== null && result < 0 ? 'tone-over' : ''}">${result === null ? '—' : esc(F.signedMoney(result))}</div></div>
           </div>
           <div class="inverted" style="display:flex;flex-direction:column;justify-content:space-between;gap:24px">
             <span class="label">Síntese</span>
-            <p class="h2" style="font-size:34px;line-height:1.05">${esc(sintese)}</p>
-            <p style="font-size:15px;line-height:1.55;color:rgba(0,0,0,.72)">${sinteseSub}</p>
+            <p class="h2" style="font-size:26px;line-height:1.15">${esc(sintese)}</p>
+            <p style="font-size:14px;line-height:1.55;color:rgba(255,255,255,.85)">${sinteseSub}</p>
           </div>
         </div>
       </section>
@@ -842,59 +879,69 @@
       <section class="section">
         <div class="panel">
           <div class="panel-head"><div><span class="label">Planejado × Realizado · ${esc(F.periodShort(p))}</span><h2 class="h2" style="margin-top:8px">Performance financeira das áreas</h2></div>
-            <div class="legend"><span><i style="background:var(--steel)"></i>Planejado</span><span><i style="background:var(--cyan-signal)"></i>Realizado</span></div></div>
+            <div class="legend"><span><i style="background:var(--steel)"></i>Planejado</span><span><i style="background:var(--brand-blue)"></i>Realizado</span></div></div>
           ${U.barsChart(Object.values(a.byCenter).sort((x, y) => x.order - y.order))}
         </div>
       </section>
 
       <section class="section" aria-labelledby="sec-areas">
-        ${sectionHead('Performance das áreas', '<span id="sec-areas">Cada centro de custo no mês</span>', '<span class="label">Valores calculados · análises editáveis</span>')}
+        ${sectionHead('Performance das áreas', `<span id="sec-areas">Cada centro de custo ${single ? 'no mês' : 'no período'}</span>`, `<span class="label">Valores calculados · análises ${single ? 'editáveis' : 'por mês'}</span>`)}
         ${areaHtml}
       </section>
 
       <section class="section" aria-labelledby="sec-gastos">
-        ${sectionHead('Principais gastos do mês', '<span id="sec-gastos">Para onde o dinheiro foi</span>')}
-        <div class="spend-list">${tops.map((x, i) => `
+        ${sectionHead(single ? 'Principais gastos do mês' : 'Principais gastos do período', '<span id="sec-gastos">Para onde o dinheiro foi</span>')}
+        ${tops.length ? `<div class="spend-list">${tops.map((x, i) => `
           <button class="spend" data-opencat="${x.id}">
             <span class="rk">${String(i + 1).padStart(2, '0')}</span>
-            <span><span class="nm">${esc(x.name)}</span><span class="label" style="display:block;margin-top:4px">${esc(F.centerById[x.centerId].name)} · ${F.pct((x.realized / t.realized) * 100)} do mês</span></span>
+            <span><span class="nm">${esc(x.name)}</span><span class="label" style="display:block;margin-top:4px">${esc(F.centerById[x.centerId].name)} · ${F.pct((x.realized / t.realized) * 100)} do total</span></span>
             <span class="bar-col">${U.bar(x, { size: 'xs' })}</span>
             <span class="r num">${F.money(x.realized)}</span>
             <span class="go text-fog">${I('chevron')}</span>
-          </button>`).join('')}</div>
+          </button>`).join('')}</div>` : '<div class="empty">Sem gastos registrados no período.</div>'}
       </section>
 
-      <section class="section" aria-labelledby="sec-panorama">
-        ${sectionHead('Panorama geral', '<span id="sec-panorama">O mês em seis leituras</span>')}
+      ${pan.maior ? `<section class="section" aria-labelledby="sec-panorama">
+        ${sectionHead('Panorama geral', `<span id="sec-panorama">${single ? 'O mês' : 'O período'} em seis leituras</span>`)}
         <div class="insights">
           <div class="insight"><span class="label">Gasto total</span><span class="big num">${F.money(t.realized, true)}</span></div>
           <div class="insight"><span class="label">Diferença contra o planejamento</span><span class="big num">${esc(F.signedMoney(t.devAbs, true))}</span></div>
-          <a class="insight" href="#/centros/${pan.maior.id}" data-setmonth><span class="label">Centro com maior gasto</span><span class="big">${esc(pan.maior.name)}</span></a>
-          <a class="insight" href="#/centros/${pan.desvio.id}" data-setmonth><span class="label">Centro com maior desvio</span><span class="big">${esc(pan.desvio.name)}</span></a>
-          <a class="insight" href="#/centros/${pan.menor.id}" data-setmonth><span class="label">Centro com menor execução</span><span class="big">${esc(pan.menor.name)}</span></a>
+          <a class="insight" href="#/centros/${pan.maior.id}"><span class="label">Centro com maior gasto</span><span class="big">${esc(pan.maior.name)}</span></a>
+          <a class="insight" href="#/centros/${pan.desvio.id}"><span class="label">Centro com maior desvio</span><span class="big">${esc(pan.desvio.name)}</span></a>
+          ${pan.menor ? `<a class="insight" href="#/centros/${pan.menor.id}"><span class="label">Centro com menor execução</span><span class="big">${esc(pan.menor.name)}</span></a>` : ''}
           <div class="insight"><span class="label">Categorias acima do orçamento</span><span class="big num">${pan.acima.length}</span></div>
         </div>
-      </section>
+      </section>` : ''}
 
+      ${(() => {
+        // CMP oficial (slides) publicada para os meses do período: atalho para a leitura
+        const B = window.CmpBiblioteca;
+        const pubs = B ? F.periodMonths(p).map(B.porMes).filter(Boolean) : [];
+        return pubs.length ? `<section class="section"><div class="panel cmp-oficial">
+          <span class="bib-drop-ic">${I('book')}</span>
+          <div><span class="label">Apresentada pela Diretoria de Operações</span>
+            <p class="h3" style="margin-top:6px">${pubs.length === 1 ? `CMP de ${esc(F.monthLabel(pubs[0].mes))}` : `${pubs.length} CMPs publicadas neste período`}</p>
+            <p class="body-sm">${esc(B.trecho((pubs[0].geral || []).join(' '), 220) || 'Análises de cada área, como apresentadas na reunião.')}</p></div>
+          <a class="btn btn-ghost btn-sm" href="${gestao() ? '#/gerenciar/cmp/biblioteca' : '#/cmp/biblioteca'}/${esc(pubs[0].mes)}">Ler a carta <span class="arr">→</span></a>
+        </div></section>` : '';
+      })()}
       <section class="section">
-        <div class="feature feature-iris" style="display:grid;grid-template-columns:1.2fr 1fr;gap:32px;align-items:end">
-          <div><span class="label" style="color:rgba(255,255,255,.7)">Próxima etapa</span>
-            <p class="h2" style="color:var(--pure);margin-top:14px;font-size:38px;line-height:1">Análises que se escrevem a partir dos dados.</p></div>
-          <p style="color:rgba(255,255,255,.85);font-size:16px;line-height:1.6">Cada análise fica vinculada ao mês e ao centro de custo. Hoje ela pode ser escrita pelo responsável ou partir do rascunho automático; na próxima versão, poderá ser gerada por IA, revisada e salva mensalmente.</p>
-        </div>
+        <a class="feature feature-iris cta-ia" href="${gestao() ? '#/gerenciar/cmp/ia' : '#/cmp/gerar'}">
+          <div><span class="label" style="color:rgba(255,255,255,.75)">${I('spark')} Protótipo · IA</span>
+            <p class="h2" style="color:var(--pure);margin-top:10px">${gestao() ? 'Gere cartas e análises com o Gestor de IA' : 'Peça uma CMP sob medida para a IA'}</p>
+            <p style="color:rgba(255,255,255,.85);margin-top:8px;max-width:640px">Junte meses diferentes — por exemplo, janeiro de 2026 contra janeiro de 2025 — e receba a carta comparativa pronta para revisar.</p></div>
+          <span class="btn btn-primary">Abrir ${I('arrow')}</span>
+        </a>
       </section>`;
 
     return {
-      title: gestao() ? 'Análises da CMP' : 'Carta Mensal',
-      crumbs: gestao() ? [['Gerenciar POT', '#/gerenciar/pot'], ['Análises da CMP', '#/gerenciar/cmp'], [F.monthLabel(month)]] : [['Carta Mensal', '#/cmp'], [F.monthLabel(month)]], html, hidePeriod: true,
+      title: gestao() ? 'Análises da CMP' : 'Carta de Planejamento',
+      crumbs: gestao() ? [['Gerenciar POT', '#/gerenciar/pot'], ['Análises da CMP', '#/gerenciar/cmp'], [F.periodLabel(p)]] : [['Carta de Planejamento', '#/cmp'], [F.periodLabel(p)]],
+      html,
       mount(view) {
-        view.querySelector('#cmp-month').addEventListener('change', (e) => { location.hash = `${gestao() ? '#/gerenciar/cmp/' : '#/cmp/'}${e.target.value}`; });
-        // Ao navegar da CMP para um centro, o período global passa a ser o mês da carta (contexto preservado)
-        view.querySelectorAll('[data-setmonth]').forEach((el) => el.addEventListener('click', () => ctx.setPeriod(p, true)));
         view.addEventListener('click', (e) => {
           const oc = e.target.closest('[data-opencat]'); if (oc) { openCategory(oc.dataset.opencat, p); return; }
-          const ed = e.target.closest('[data-edit]'); if (ed) { editAnalysis(ctx, month, p, ed.dataset.edit); return; }
-          const ai = e.target.closest('[data-ai]'); if (ai) U.toast('Geração por IA prevista para a integração futura.');
+          const ed = e.target.closest('[data-edit]'); if (ed && single) editAnalysis(ctx, month, p, ed.dataset.edit);
         });
         view.addEventListener('keydown', (e) => {
           const oc = e.target.closest('[data-opencat]'); if (oc && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openCategory(oc.dataset.opencat, p); }
@@ -1126,6 +1173,6 @@
   window.Pages = {
     overview, centersIndex, centerPage, potPage, cmpPage, txPage, settingsPage, profilePage, notFound, openCategory, openTx, openItem,
     // utilidades compartilhadas com pages-planilha.js
-    _h: { pageHead, sectionHead, knownCategories, sheetCenterName, IMPORTANCIAS, OBRIGATORIEDADES, evoPeriod },
+    _h: { pageHead, sectionHead, knownCategories, sheetCenterName, IMPORTANCIAS, OBRIGATORIEDADES, evoPeriod, cmpTabs, gestao, incomeForPeriod, openCategory },
   };
 })();

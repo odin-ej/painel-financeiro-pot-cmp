@@ -7,7 +7,9 @@
  *   #/centros              Índice de centros de custo
  *   #/centros/:id?cat=     Dashboard do centro (cat abre o drawer da categoria)
  *   #/pot                  Planejamento Orçamentário (consulta)
- *   #/cmp/:AAAA-MM         Carta Mensal de Planejamento (consulta)
+ *   #/cmp                  Carta de Planejamento do período global (consulta)
+ *   #/cmp/gerar            Gerar CMP com IA a partir de um pedido (protótipo)
+ *   #/cmp/:AAAA-MM         Link antigo: escolhe o mês no período global e abre #/cmp
  *   #/comparar?m=…         Comparar meses
  *   #/indicadores          Indicadores financeiros (aba Operações)
  *   #/lancamentos?q=&centro=&cat=   Lançamentos (filtros pré-aplicados por URL)
@@ -15,7 +17,12 @@
  *  Área "Gerenciar POT" (escreve na planilha via Apps Script):
  *   #/gerenciar/pot        Itens do POT com edição
  *   #/gerenciar/construir?q=AAAA-T   Construtor do orçamento
- *   #/gerenciar/cmp/:AAAA-MM   Análises da CMP (escrita)
+ *   #/gerenciar/cmp        Análises da CMP do período global (escrita)
+ *   #/gerenciar/cmp/ia     Gestor de IA: cartas e análises, inclusive comparativas (protótipo)
+ *   #/gerenciar/cmp/biblioteca  Biblioteca de CMPs em slides (.pptx), base para a IA
+ *   #/cmp/biblioteca       CMPs publicadas (lista)
+ *   #/cmp/biblioteca/AAAA-MM   leitura de uma CMP publicada, no formato da Carta do período
+ *                              (também #/gerenciar/cmp/biblioteca/AAAA-MM)
  *   #/configuracoes        Apps Script e chave de acesso
  *
  * Expõe window.App = { sync, reload } para as telas.
@@ -29,8 +36,12 @@
   const P = window.Pages;
   const S = window.Sheets;
   const CFG = window.PAINEL_CONFIG;
-  // v2: preferências da versão com dados fictícios não se aplicam aos dados reais
-  const PREF_KEY = 'potcmp.prefs.v2';
+  // v2: preferências da versão com dados fictícios não se aplicam aos dados reais.
+  // NOTA: dentro da plataforma, "POT" e "Gerenciar POT" são o mesmo site (mesmo
+  // localStorage). Cada modo embutido usa a própria chave para o período
+  // escolhido numa aba não mudar a outra. Fora da plataforma segue a chave única.
+  const EMB = window.Embed || {};
+  const PREF_KEY = EMB.ativo ? `potcmp.prefs.v2.${EMB.modo}` : 'potcmp.prefs.v2';
 
   /** Lê preferências do usuário (período, ordenações). Falha silenciosa em modo privado. */
   function loadPrefs() {
@@ -225,8 +236,8 @@
     return (q.get('m') || '').split(',').filter((m) => F.dataMonths.includes(m)).sort();
   }
 
-  /** Abreviação "jan/26" usada no resumo da seleção. */
-  function shortYm(m) { return `${F.MESES_CURTOS[Number(m.slice(5)) - 1].toLowerCase()}/${m.slice(2, 4)}`; }
+  /** Abreviação "JAN 26" (maiúscula, sem barra) usada no resumo da seleção. */
+  function shortYm(m) { return `${F.MESES_CURTOS[Number(m.slice(5)) - 1].toUpperCase()} ${m.slice(2, 4)}`; }
 
   /** O período tem ao menos um mês presente na planilha? */
   function hasData(p) { return F.periodMonths(p).some((m) => F.dataMonths.includes(m)); }
@@ -400,25 +411,44 @@
   function render(keepDrawer) {
     if (!state.period) return; // ainda carregando
     const { parts, query } = parseHash();
+    // Modo embed de consulta (aba "POT" da plataforma): telas de gestão ficam fora
+    const destinoEmbed = window.Embed && window.Embed.redirecionarRota(parts);
+    if (destinoEmbed) { location.replace(destinoEmbed); return; }
     // Endereço antigo do construtor → nova área "Gerenciar POT"
     if (parts[0] === 'pot' && parts[1] === 'construir') { location.replace(`#/gerenciar/construir${location.hash.includes('?') ? '?' + location.hash.split('?')[1] : ''}`); return; }
     // ?p=<chave> na URL define o período (links da comparação e links compartilhados)
     if (query.p) { const q = F.parsePeriodKey(query.p); if (q && hasData(q)) { rememberSingle(); state.period = q; save(); } }
-    const ctx ={ state, save, render, setPeriod };
     const [a, b] = parts;
+    // A CMP segue o período global (o mesmo da Visão Geral e das outras abas).
+    // Links antigos com mês na rota (#/cmp/2026-12, #/gerenciar/cmp/2026-12)
+    // viram "escolher esse mês no período global" e caem na rota sem mês.
+    // NOTA: sem isso o mês da URL sobrescreveria o período a cada redesenho.
+    const cmpMes = a === 'cmp' ? b : a === 'gerenciar' && b === 'cmp' ? parts[2] : null;
+    if (cmpMes && /^\d{4}-\d{2}$/.test(cmpMes)) {
+      if (F.dataMonths.includes(cmpMes)) { rememberSingle(); state.period = F.customPeriod([cmpMes]); save(); }
+      location.replace(a === 'cmp' ? '#/cmp' : '#/gerenciar/cmp');
+      return;
+    }
+    const ctx = { state, save, render, setPeriod };
     let page, navKey;
     if (!a || a === 'visao-geral') { page = P.overview(ctx); navKey = 'overview'; }
     else if (a === 'centros' && !b) { page = P.centersIndex(ctx); navKey = 'centers'; }
     else if (a === 'centros') { page = P.centerPage(ctx, b); navKey = 'centers'; }
     // Área "Gerenciar POT": mesmas telas, com edição (ver Pages › gestao())
     else if (a === 'gerenciar' && b === 'construir') { page = P.builderPage(ctx, query); navKey = 'builder'; }
-    else if (a === 'gerenciar' && b === 'cmp') { page = P.cmpPage(ctx, parts[2]); navKey = 'g-cmp'; }
+    else if (a === 'gerenciar' && b === 'cmp' && parts[2] === 'ia') { page = P.aiStudioPage(ctx); navKey = 'g-cmp'; }
+    else if (a === 'gerenciar' && b === 'cmp' && parts[2] === 'biblioteca' && parts[3]) { page = P.cmpPublicadaPage(ctx, parts[3]); navKey = 'g-cmp'; }
+    else if (a === 'gerenciar' && b === 'cmp' && parts[2] === 'biblioteca') { page = P.bibliotecaPage(ctx); navKey = 'g-cmp'; }
+    else if (a === 'gerenciar' && b === 'cmp') { page = P.cmpPage(ctx); navKey = 'g-cmp'; }
     else if (a === 'gerenciar') {
       page = P.potPage(ctx); navKey = 'g-pot';
       page = { ...page, title: 'Itens do POT', crumbs: [['Gerenciar POT', '#/gerenciar/pot'], ['Itens do POT']] };
     }
     else if (a === 'pot') { page = P.potPage(ctx); navKey = 'pot'; }
-    else if (a === 'cmp') { page = P.cmpPage(ctx, b); navKey = 'cmp'; }
+    else if (a === 'cmp' && b === 'biblioteca' && parts[2]) { page = P.cmpPublicadaPage(ctx, parts[2]); navKey = 'cmp'; }
+    else if (a === 'cmp' && b === 'biblioteca') { page = P.cmpsLeituraPage(ctx, query); navKey = 'cmp'; }
+    else if (a === 'cmp' && b === 'gerar') { page = P.cmpGeneratePage(ctx); navKey = 'cmp'; }
+    else if (a === 'cmp') { page = P.cmpPage(ctx); navKey = 'cmp'; }
     else if (a === 'comparar') { page = P.comparePage(ctx, query); navKey = 'compare'; }
     else if (a === 'indicadores') { page = P.indicatorsPage(ctx, b, query); navKey = 'ind'; }
     else if (a === 'lancamentos') { page = P.txPage(ctx, query); navKey = 'tx'; }
@@ -455,6 +485,8 @@
     if (pathKey !== lastPath && keepDrawer !== true) { window.scrollTo(0, 0); view.focus({ preventScroll: true }); }
     lastPath = pathKey;
     closeSidebar();
+    // Plataforma marca a sub-aba correspondente à rota aberta
+    if (window.Embed) window.Embed.notificarRota();
   }
 
   /* ------------------------------------------------------------------ */
@@ -576,9 +608,13 @@
     if (document.visibilityState === 'visible' && sync.status && Date.now() - new Date(sync.status.loadedAt).getTime() > 60 * 1000) auto();
   });
 
-  window.App = { sync, reload, state, pushPeriod };
+  // render: usado pela Biblioteca de CMPs para redesenhar quando a lista chega da plataforma
+  window.App = { sync, reload, state, pushPeriod, render };
+  // SEGURANCA: iframe de origem não autorizada → não carrega dados nem telas
+  if (window.Embed && window.Embed.bloqueado) { window.Embed.mostrarBloqueio(); return; }
   // Link antigo da versão de gestão (?modo=gestao) → abre a área Gerenciar POT
-  if (new URLSearchParams(location.search).get('modo') === 'gestao' && !/^#\/gerenciar/.test(location.hash)) {
+  // (no modo embed `modo=gestao` é o parâmetro da plataforma, não o link antigo: não redireciona)
+  if (!(window.Embed && window.Embed.ativo) && new URLSearchParams(location.search).get('modo') === 'gestao' && !/^#\/gerenciar/.test(location.hash)) {
     history.replaceState(null, '', `${location.pathname}#/gerenciar/pot`);
   }
   reload();

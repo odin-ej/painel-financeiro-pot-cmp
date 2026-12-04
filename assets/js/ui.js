@@ -45,6 +45,8 @@
     external: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v6H4V6h6"/>',
     trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
     copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/>',
+    book: '<path d="M4 19V5a2 2 0 0 1 2-2h14v14H6a2 2 0 0 0-2 2zm0 0a2 2 0 0 0 2 2h14"/>',
+    upload: '<path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4"/>',
   };
 
   /**
@@ -501,12 +503,15 @@
     return `<div class="bars"><div class="grid-y">${grid}</div><div class="groups">${groups}</div></div>`;
   }
 
-  // Rampa monocromática para a distribuição (centros não recebem cor própria — DESIGN/briefing §59)
-  const RAMP = ['#f5f5f7', '#c9c9cb', '#a2a2a4', '#7f8081', '#626364', '#4a4b4d'];
+  // Paleta categórica da plataforma (mesmas cores dos gráficos de diretorias em
+  // PainelEstrategicoSection). NOTA: a ordem segue o ranking do realizado, então
+  // o maior centro sempre recebe o azul da marca.
+  const RAMP = ['#0126fb', '#10b981', '#f59e0b', '#a855f7', '#ef4444', '#06b6d4', '#ec4899', '#84cc16'];
 
   /**
-   * Donut de participação no realizado. Segmentos em rampa de cinzas;
-   * o centro selecionado recebe Cyan Signal (dado selecionado).
+   * Donut de participação no realizado. Segmentos na paleta categórica da
+   * plataforma (RAMP); o centro selecionado recebe o azul claro da marca
+   * (token --cyan-signal) e os demais ficam esmaecidos.
    * @param {Array<Object>} rows - centros com realized > 0
    * @param {number} total - realizado total do período
    */
@@ -607,14 +612,14 @@
     return `<div class="line-chart" data-line>
       ${grid}${ml}
       <svg viewBox="0 0 1000 300" preserveAspectRatio="none" aria-hidden="true">
-        <path d="${area}" fill="rgba(0,179,221,0.07)"/>
-        <path d="${path('planned')}" fill="none" stroke="#9f9fa0" stroke-width="1.5" stroke-dasharray="5 5" vector-effect="non-scaling-stroke"/>
-        <path d="${path('realized')}" fill="none" stroke="#00b3dd" stroke-width="2" vector-effect="non-scaling-stroke"/>
+        <path d="${area}" fill="rgba(1,38,251,0.12)"/>
+        <path d="${path('planned')}" fill="none" stroke="#9ca3af" stroke-width="1.5" stroke-dasharray="5 5" vector-effect="non-scaling-stroke"/>
+        <path d="${path('realized')}" fill="none" stroke="#5b8aff" stroke-width="2" vector-effect="non-scaling-stroke"/>
       </svg>
       ${xl}
       <div class="guide"></div>
-      <div class="dot" data-k="planned" style="background:#9f9fa0"></div>
-      <div class="dot" data-k="realized" style="background:#00b3dd"></div>
+      <div class="dot" data-k="planned" style="background:#9ca3af"></div>
+      <div class="dot" data-k="realized" style="background:#5b8aff"></div>
       <div class="hit" tabindex="0" role="img" aria-label="Evolução acumulada: planejado ${F.money(pts[n].planned)}, realizado ${F.money(pts[n].realized)} ao fim do período"></div>
     </div>`;
   }
@@ -679,7 +684,8 @@
     return v.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
   }
 
-  const SERIES_COLORS = ['#00b3dd', '#f5f5f7', '#6a6b6b', '#9f9fa0'];
+  // Cores das séries de indicadores: azul claro da marca + farol/roxo da plataforma
+  const SERIES_COLORS = ['#5b8aff', '#10b981', '#f59e0b', '#a855f7'];
 
   /**
    * Gráfico de linhas para indicadores mensais. Suporta valores negativos

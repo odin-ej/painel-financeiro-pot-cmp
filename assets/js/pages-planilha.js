@@ -101,11 +101,66 @@
     return { v: filled.reduce((s, [, v]) => s + v, 0) / filled.length, n: filled.length, from: filled[0][0], to: lastM, last: { v: lastV, month: lastM } };
   }
 
+  // Linhas em R$ que são saldo/estoque (somar meses não faz sentido): usam a média
+  const ESTOQUE = /saldo|caixa ideal|m[eé]dia/i;
+
+  /**
+   * Valor em destaque de uma linha num período de vários meses.
+   *  - % com regra em config.indicadores.acumulado → soma do numerador ÷ soma da
+   *    base nos meses com os dois valores (ex.: Σ reinvestimento ÷ Σ saídas);
+   *  - R$ de fluxo (gastos, entradas, resultado) → soma dos meses (acumulado);
+   *  - saldos, números e % sem regra → média mensal (como antes).
+   * Com um mês só, o valor é o do mês.
+   * @returns {{v:number, modo:'mes'|'soma'|'razao'|'media', media:number, n:number, from:string, to:string}|null}
+   * @example resumo(bloco, linhaPct, ['2026-01', …, '2026-09']) // → { v: 21.4, modo: 'razao', media: 26.6, n: 9, … }
+   */
+  function resumo(block, row, months) {
+    const a = average(block, row, months);
+    if (!a) return null;
+    const base = { media: a.v, n: a.n, from: a.from, to: a.to };
+    if (a.n === 1) return { ...base, v: a.v, modo: 'mes' };
+    const regra = block.acumulado;
+    if (row.kind === 'pct' && regra) {
+      const achar = (lbl) => block.rows.find((r) => F.norm(r.label) === F.norm(lbl));
+      const rn = achar(regra.num), rd = achar(regra.den);
+      if (rn && rd) {
+        const vn = pick(block, rn, months), vd = pick(block, rd, months);
+        let sn = 0, sd = 0;
+        months.forEach((m, i) => { if (Number.isFinite(vn[i]) && Number.isFinite(vd[i]) && vn[i] !== null && vd[i] !== null) { sn += vn[i]; sd += vd[i]; } });
+        if (sd) return { ...base, v: (sn / sd) * 100, modo: 'razao' };
+      }
+    }
+    if (row.kind === 'money' && !ESTOQUE.test(row.label)) return { ...base, v: a.v * a.n, modo: 'soma' };
+    return { ...base, v: a.v, modo: 'media' };
+  }
+
+  /** "JAN–SET" (ou "SET" com um mês) — intervalo de meses usado no rótulo do destaque. */
+  const faixa = (r) => {
+    const c = (m) => F.MESES_CURTOS[Number(m.slice(5)) - 1];
+    return r.from === r.to ? c(r.from) : `${c(r.from)}–${c(r.to)}`;
+  };
+
+  /**
+   * Legenda curta do número em destaque: deixa claro se é acumulado ou média.
+   * @example modoTexto(r, 'money') // → "Acumulado JAN–SET · média R$ 18.214/mês"
+   */
+  function modoTexto(r, kind) {
+    if (!r) return '';
+    const fx = faixa(r);
+    if (r.modo === 'mes') return `Valor de ${fx}`;
+    if (r.modo === 'soma') return `Acumulado ${fx} · média ${U.fmtKind(kind, r.media)}/mês`;
+    if (r.modo === 'razao') return `Acumulado ${fx} · média mensal ${U.fmtKind(kind, r.media)}`;
+    return `Média mensal ${fx}`;
+  }
+
+  /** Linhas exibidas do bloco: só a manchete nos indicadores "só resultado". */
+  const visiveis = (b) => (b.soResultado ? [headline(b)] : b.rows);
+
   /** Séries do gráfico: a manchete primeiro (Cyan Signal) e as linhas da mesma unidade, até 4. */
   function plottedOf(block, h, months, onlyKind, hidden) {
     const kind = onlyKind || h.kind;
     const first = h.kind === kind ? [h] : [];
-    return [...first, ...block.rows.filter((r) => r !== h && r.kind === kind)]
+    return [...first, ...visiveis(block).filter((r) => r !== h && r.kind === kind)]
       .filter((r) => !hidden || !hidden.has(r.label)).slice(0, 4)
       .map((r) => ({ name: r.label, values: pick(block, r, months) }));
   }
@@ -131,7 +186,7 @@
       : (b.rows.find((r) => r.kind === 'pct' && (r.derived || /^%$|^porcentagem/i.test(r.label))) || b.rows.find((r) => r.kind === 'pct') || null);
     const money = h.kind === 'money' ? h : ([...b.rows].reverse().find((r) => r.kind === 'money' && !DENOMINADOR.test(r.label)) || null);
     const metaPct = /%/.test(b.meta || '') || h.kind === 'pct';
-    return { money, pct, toggle: !!(money && pct && metaPct) };
+    return { money, pct, toggle: !b.soResultado && !!(money && pct && metaPct) };
   }
 
   /** Linha em destaque conforme a unidade escolhida para o indicador (padrão: a manchete). */
@@ -154,12 +209,15 @@
    * com a coluna "Média" calculada sobre `avgMs` (mesma conta do número em destaque).
    */
   function dataTable(b, months, focus, avgMs) {
-    return `<div class="table-wrap"><table class="t ind-table" style="min-width:${Math.max(420, 260 + months.length * 96)}px">
-      <thead><tr><th>Linha</th>${months.map((m) => `<th class="r${focus.includes(m) ? ' is-focus' : ''}">${F.MESES_CURTOS[Number(m.slice(5)) - 1]}</th>`).join('')}<th class="r is-avg">Média</th><th class="r">Total</th></tr></thead>
-      <tbody>${b.rows.map((r) => {
+    return `<div class="table-wrap"><table class="t ind-table" style="min-width:${Math.max(520, 360 + months.length * 96)}px">
+      <thead><tr><th>Linha</th>${months.map((m) => `<th class="r${focus.includes(m) ? ' is-focus' : ''}">${F.MESES_CURTOS[Number(m.slice(5)) - 1]}</th>`).join('')}<th class="r is-avg">Média</th><th class="r is-avg">Acumulado</th><th class="r">Total</th></tr></thead>
+      <tbody>${visiveis(b).map((r) => {
         const vals = pick(b, r, months);
         const a = average(b, r, avgMs);
-        return `<tr><td class="strong">${esc(r.label)}</td>${vals.map((v, i) => `<td class="r${focus.includes(months[i]) ? ' is-focus' : ''}">${esc(U.fmtKind(r.kind, v))}</td>`).join('')}<td class="r is-avg">${esc(a ? U.fmtKind(r.kind, a.v) : '—')}</td><td class="r">${esc(r.total || '—')}</td></tr>`;
+        // Acumulado só quando ele difere da média (fluxos em R$ e % com base)
+        const ac = resumo(b, r, avgMs);
+        const acTxt = ac && (ac.modo === 'soma' || ac.modo === 'razao') ? U.fmtKind(r.kind, ac.v) : '—';
+        return `<tr><td class="strong">${esc(r.label)}</td>${vals.map((v, i) => `<td class="r${focus.includes(months[i]) ? ' is-focus' : ''}">${esc(U.fmtKind(r.kind, v))}</td>`).join('')}<td class="r is-avg">${esc(a ? U.fmtKind(r.kind, a.v) : '—')}</td><td class="r is-avg">${esc(acTxt)}</td><td class="r">${esc(r.total || '—')}</td></tr>`;
       }).join('')}</tbody></table></div>`;
   }
 
@@ -248,8 +306,8 @@
     const hasData = ind.blocks.some((b) => vm.chart.some((m) => b.months.includes(m)));
     const head = pageHead(`Indicadores / ${F.periodShort(p)}`, 'Indicadores financeiros',
       p.kind === 'custom'
-        ? `Painel de Bordo · aba Operações. Em destaque, a média de ${esc(F.periodPhrase(p))}.`
-        : `Painel de Bordo · aba Operações. Em destaque, a média mensal de ${p.year}${p.kind === 'year' ? '' : ` até ${esc(F.MESES[Number(am[am.length - 1].slice(5)) - 1])}`}; o gráfico mostra ${p.kind === 'year' ? 'o ano' : esc(F.periodRange(p))}.`,
+        ? `Painel de Bordo · aba Operações. Em destaque, o acumulado de ${esc(F.periodPhrase(p))} (média mensal para saldos).`
+        : `Painel de Bordo · aba Operações. Em destaque, o acumulado de ${p.year}${p.kind === 'year' ? '' : ` até ${esc(F.MESES[Number(am[am.length - 1].slice(5)) - 1])}`} (média mensal para saldos); o gráfico mostra ${p.kind === 'year' ? 'o ano' : esc(F.periodRange(p))}.`,
       openSheet);
 
     // Faixa de destaque: indicadores mais executivos (ordem de preferência)
@@ -260,17 +318,18 @@
 
     const strip = picked.map((b) => {
       const h = shownRow(ctx, b);
-      const a = average(b, h, am);
+      const r = resumo(b, h, am);
       return `<a class="cell ind-kpi" href="#/indicadores/${b.id}">
         <span class="label">${esc(b.title)}</span>
-        <div class="value num">${a ? esc(U.fmtKind(h.kind, a.v)) : '—'}</div>
-        
+        <div class="value num">${r ? esc(U.fmtKind(h.kind, r.v)) : '—'}</div>
+        <span class="ind-modo">${esc(modoTexto(r, h.kind))}</span>
       </a>`;
     }).join('');
 
     const card = (b) => {
       const h = shownRow(ctx, b);
       const a = average(b, h, am);
+      const r = resumo(b, h, am);
       const plotted = plottedOf(b, h, vm.chart);
       const chips = chipsOf(b, h);
       return `<article class="panel ind-card" id="ind-${b.id}" data-block="${b.id}">
@@ -279,7 +338,7 @@
           ${unitSeg(ctx, b)}
         </div>
         <div class="ind-head">
-          <div><div class="display num ind-value">${a ? esc(U.fmtKind(h.kind, a.v)) : '—'}</div></div>
+          <div><div class="display num ind-value">${r ? esc(U.fmtKind(h.kind, r.v)) : '—'}</div><span class="ind-modo">${esc(modoTexto(r, h.kind))}</span></div>
           ${chips ? `<div class="ind-chips">${chips}</div>` : ''}
         </div>
         ${U.seriesChart(vm.chart, plotted, h.kind, { avg: a ? a.v : null })}
@@ -329,7 +388,7 @@
         shown.forEach((b) => {
           const el = view.querySelector(`[data-block="${b.id}"]`);
           const h = shownRow(ctx, b);
-          U.mountSeries(el, vm.chart, plottedOf(b, h, vm.chart), h.kind, b.rows.map((r) => ({ ...r, values: pick(b, r, vm.chart) })));
+          U.mountSeries(el, vm.chart, plottedOf(b, h, vm.chart), h.kind, visiveis(b).map((r) => ({ ...r, values: pick(b, r, vm.chart) })));
         });
       },
     };
@@ -349,7 +408,7 @@
     const h0 = headline(b);
     const vm = viewMonths(p);
     const am = avgMonths(p);
-    const kinds = [...new Set([h0.kind, ...b.rows.map((r) => r.kind)])];
+    const kinds = [...new Set([h0.kind, ...visiveis(b).map((r) => r.kind)])];
     const KIND_LABEL = { money: 'R$', pct: '%', num: 'Nº' };
     ctx.state.indView = ctx.state.indView || {};
     // A unidade começa na escolhida no card (R$ | %), se houver
@@ -359,6 +418,7 @@
     const u = unitRows(b);
     const h = (vs.kind === 'money' || vs.kind === 'pct') && u[vs.kind] ? u[vs.kind] : h0;
     const a = average(b, h, am);
+    const rh = resumo(b, h, am);
     const prev = ind.blocks[idx - 1], next = ind.blocks[idx + 1];
     const yearMonths = viewMonths({ kind: 'year', year: p.year }).chart;
 
@@ -368,10 +428,11 @@
       <section class="hero" aria-label="${esc(b.title)}">
         <div class="hero-main">
           <div class="hero-foot"><span class="label label-strong">${esc(h.label)}</span></div>
-          <div class="hero-figure"><span class="display num" style="font-size:clamp(56px,7vw,96px)">${a ? esc(U.fmtKind(h.kind, a.v)) : '—'}</span></div>
+          <div class="hero-figure"><span class="display num" style="font-size:clamp(56px,7vw,96px)">${rh ? esc(U.fmtKind(h.kind, rh.v)) : '—'}</span></div>
+          <span class="ind-modo">${esc(modoTexto(rh, h.kind))}</span>
         </div>
         <div class="stats">
-          ${b.rows.filter((r) => r !== h).slice(0, 4).map((r) => { const v = average(b, r, am); return `<div class="stat"><div><span class="label">${esc(r.label)}</span></div><span class="value num" style="font-size:24px">${v ? esc(U.fmtKind(r.kind, v.v)) : '—'}</span></div>`; }).join('')}
+          ${visiveis(b).filter((r) => r !== h).slice(0, 4).map((r) => { const v = resumo(b, r, am); return `<div class="stat"><div><span class="label">${esc(r.label)}</span></div><span class="value num" style="font-size:24px">${v ? esc(U.fmtKind(r.kind, v.v)) : '—'}</span><span class="ind-modo">${esc(modoTexto(v, r.kind))}</span></div>`; }).join('')}
           ${b.meta ? `<div class="stat"><div><span class="label">Meta</span></div><span class="value" style="font-size:20px">${esc(b.meta || '—')}</span></div>` : ''}
         </div>
       </section>
@@ -382,7 +443,7 @@
             <div><span class="label">Evolução · ${p.kind === 'year' ? esc(String(p.year)) : 'ano de ' + p.year}</span><h2 class="h2" style="margin-top:8px">Mês a mês</h2></div>
             ${kinds.length > 1 ? `<div class="seg" role="group" aria-label="Unidade do gráfico">${kinds.map((k) => `<button data-kind-ind="${k}" aria-pressed="${vs.kind === k}">${KIND_LABEL[k]}</button>`).join('')}</div>` : ''}
           </div>
-          <div class="series-toggles" role="group" aria-label="Séries no gráfico">${b.rows.filter((r) => r.kind === vs.kind).map((r) => `<button class="toggle" data-series-row="${esc(r.label)}" aria-pressed="${!vs.hidden.has(r.label)}">${esc(r.label)}</button>`).join('')}</div>
+          <div class="series-toggles" role="group" aria-label="Séries no gráfico">${visiveis(b).filter((r) => r.kind === vs.kind).map((r) => `<button class="toggle" data-series-row="${esc(r.label)}" aria-pressed="${!vs.hidden.has(r.label)}">${esc(r.label)}</button>`).join('')}</div>
           <div id="ind-chart"></div>
         </div>
       </section>
@@ -406,7 +467,7 @@
       box.innerHTML = plotted.length
         ? `${U.seriesChart(yearMonths, plotted, vs.kind, { avg: showAvg ? a.v : null })}<div class="legend" style="margin-top:4px">${plotted.map((s, k) => `<span><i class="line" style="background:${U.SERIES_COLORS[k]}"></i>${esc(s.name)}</span>`).join('')}${showAvg ? '<span><i class="dash avg"></i>Média</span>' : ''}</div>`
         : '<div class="empty">Selecione ao menos uma série.</div>';
-      if (plotted.length) U.mountSeries(box, yearMonths, plotted, vs.kind, b.rows.map((r) => ({ ...r, values: pick(b, r, yearMonths) })));
+      if (plotted.length) U.mountSeries(box, yearMonths, plotted, vs.kind, visiveis(b).map((r) => ({ ...r, values: pick(b, r, yearMonths) })));
     }
 
     return {
@@ -463,11 +524,37 @@
     return e;
   }
 
+  /**
+   * Construtor do orçamento de um trimestre.
+   *
+   * Query da rota:
+   *  - q  → trimestre sendo montado ("2027-1"; padrão: próximo trimestre);
+   *  - de → trimestre usado como modelo na cópia e como base do resumo
+   *         ("2026-1"; padrão: trimestre anterior). Qualquer trimestre com
+   *         itens na planilha pode ser escolhido em "Copiar de".
+   *  - c  → centro de custo em foco ("vendas"; vazio = todos). Com um centro
+   *         em foco o rascunho mostra só as linhas dele, "Copiar itens" copia
+   *         só os itens dele e "Limpar" apaga só as linhas dele — quem monta o
+   *         POT consegue construir e revisar um centro por vez.
+   *
+   * @param {Object} ctx
+   * @param {{q?:string, de?:string, c?:string}} query
+   */
   function builderPage(ctx, query) {
     const now = { kind: 'quarter', year: F.D.meta.year, quarter: F.D.meta.currentQuarter };
     // Padrão: próximo trimestre — o POT é montado antes de o trimestre começar
     const q = parseQ(query.q) || shiftQ(now, 1);
-    const prevQ = shiftQ(q, -1);
+    // Trimestres que podem servir de modelo: todos com itens planejados na
+    // planilha (exceto o próprio), do mais recente ao mais antigo.
+    const sourceQs = [...new Set(F.D.items.map((i) => `${i.month.slice(0, 4)}-${Math.ceil(Number(i.month.slice(5)) / 3)}`))]
+      .map(parseQ).filter((x) => x && qKey(x) !== qKey(q))
+      .sort((x, y) => (y.year * 4 + y.quarter) - (x.year * 4 + x.quarter));
+    // Base de cópia e de comparação: ?de= na URL, senão o trimestre anterior
+    // (ou o mais recente com itens, se o anterior estiver vazio).
+    const wanted = parseQ(query.de);
+    const prevQ = (wanted && sourceQs.some((x) => qKey(x) === qKey(wanted)) && wanted)
+      || sourceQs.find((x) => qKey(x) === qKey(shiftQ(q, -1)))
+      || sourceQs[0] || shiftQ(q, -1);
     const months = F.periodMonths(q);
     const drafts = readDrafts();
     let rows = drafts[qKey(q)] || [];
@@ -475,6 +562,14 @@
     const cats = knownCategories();
     const catByNorm = new Map(cats.map((c) => [F.norm(c.name), c]));
     const centers = F.centers.filter((c) => c.id !== 'sem-centro');
+    // Centro em foco (filtro do rascunho e da cópia); id inválido = todos
+    let centro = centers.some((c) => c.id === query.c) ? query.c : '';
+    const nomeCentro = (id) => (F.centerById[id] ? F.centerById[id].name : '');
+    /** Monta o hash da tela preservando trimestre, origem e centro em foco. */
+    const hashDe = (o) => {
+      const v = { q: qKey(q), de: qKey(prevQ), c: centro, ...o };
+      return `#/gerenciar/construir?q=${v.q}&de=${v.de}${v.c ? `&c=${v.c}` : ''}`;
+    };
     const qOpts = [-1, 0, 1, 2, 3].map((n) => shiftQ(now, n)).map((x) => ({ value: qKey(x), label: F.periodLabel(x) + (qKey(x) === qKey(now) ? ' (atual)' : '') }));
     const writable = S.canWrite();
     const existing = F.aggregate(q);
@@ -495,8 +590,13 @@
 
       <section class="section" aria-labelledby="sec-draft">
         ${sectionHead('Rascunho', `<span id="sec-draft">Itens a enviar</span>`,
-          `<button class="btn btn-ghost btn-sm" id="b-copy">${I('copy')} Copiar ${esc(F.periodLabel(prevQ))}</button>
-           <button class="btn btn-quiet btn-sm" id="b-clear">${I('trash')} Limpar rascunho</button>`)}
+          `<div class="copy-from">
+             <span class="label">Copiar de</span>
+             ${U.select('b-src', sourceQs.length ? sourceQs.map((x) => ({ value: qKey(x), label: `${F.periodLabel(x)} · ${F.aggregate(x).items.length} itens` })) : [{ value: '', label: 'Nenhum trimestre com itens' }], qKey(prevQ), { label: 'Trimestre de origem da cópia' })}
+             <button class="btn btn-ghost btn-sm" id="b-copy"${sourceQs.length ? '' : ' disabled'}></button>
+           </div>
+           <button class="btn btn-quiet btn-sm" id="b-clear"></button>`)}
+        <div class="b-centros" id="b-centros" role="group" aria-label="Centro de custo em foco"></div>
         <div class="table-wrap"><table class="t builder" id="b-table"></table></div>
         <datalist id="b-cats">${cats.map((c) => `<option value="${esc(c.name)}">`).join('')}</datalist>
         <div class="builder-foot">
@@ -522,10 +622,13 @@
       const draftBy = {};
       rows.forEach((r) => { if (r.center && Number(r.planned) > 0) draftBy[r.center] = (draftBy[r.center] || 0) + Math.round(Number(r.planned) * 100); });
       let tE = 0, tD = 0, tPP = 0, tPR = 0;
-      const line = (name, e, d, pp, pr, strong) => {
+      const line = (name, e, d, pp, pr, strong, cid) => {
         const tot = e + d;
         const vs = pr > 0 ? ((tot - pr) / pr) * 100 : null;
-        return `<tr${strong ? ' class="total-row"' : ''}><td class="${strong ? '' : 'strong'}">${esc(name)}</td><td class="r">${F.money(e / 100)}</td><td class="r">${d ? F.money(d / 100) : '—'}</td><td class="r strong">${F.money(tot / 100)}</td><td class="r">${F.money(pp / 100)}</td><td class="r">${F.money(pr / 100)}</td><td class="r mono">${vs === null ? '—' : F.signedPct(vs)}</td></tr>`;
+        // Nome do centro coloca o rascunho em foco nele; o botão copia só os itens dele
+        const nome = cid ? `<button type="button" class="b-ver" data-ver="${cid}" aria-pressed="${centro === cid}">${esc(name)}</button>` : esc(name);
+        const copiar = cid ? `<button type="button" class="btn btn-quiet btn-sm b-copy-c" data-copy-center="${cid}"${pp ? '' : ' disabled'} title="Copiar os itens de ${esc(name)} do ${esc(F.periodLabel(prevQ))}">${I('copy')} Copiar</button>` : '';
+        return `<tr${strong ? ' class="total-row"' : cid === centro ? ' class="is-foco"' : ''}><td class="${strong ? '' : 'strong'}">${nome}</td><td class="r">${F.money(e / 100)}</td><td class="r">${d ? F.money(d / 100) : '—'}</td><td class="r strong">${F.money(tot / 100)}</td><td class="r">${F.money(pp / 100)}</td><td class="r">${F.money(pr / 100)}</td><td class="r mono">${vs === null ? '—' : F.signedPct(vs)}</td><td class="r">${copiar}</td></tr>`;
       };
       const body = centers.map((c) => {
         const e = existing.byCenter[c.id] ? existing.byCenter[c.id].pc : 0;
@@ -533,10 +636,10 @@
         const pp = prev.byCenter[c.id] ? prev.byCenter[c.id].pc : 0;
         const pr = prev.byCenter[c.id] ? prev.byCenter[c.id].rc : 0;
         tE += e; tD += d; tPP += pp; tPR += pr;
-        return line(c.name, e, d, pp, pr);
+        return line(c.name, e, d, pp, pr, false, c.id);
       }).join('');
       view.querySelector('#b-summary').innerHTML = `
-        <thead><tr><th>Centro</th><th class="r">Já na planilha</th><th class="r">Rascunho</th><th class="r">Total proposto</th><th class="r">${esc(F.periodShort(prevQ))} planejado</th><th class="r">${esc(F.periodShort(prevQ))} realizado</th><th class="r">vs. realizado</th></tr></thead>
+        <thead><tr><th>Centro</th><th class="r">Já na planilha</th><th class="r">Rascunho</th><th class="r">Total proposto</th><th class="r">${esc(F.periodShort(prevQ))} planejado</th><th class="r">${esc(F.periodShort(prevQ))} realizado</th><th class="r">vs. realizado</th><th><span class="sr-only">Copiar por centro</span></th></tr></thead>
         <tbody>${body}</tbody><tfoot>${line('Total', tE, tD, tPP, tPR, true)}</tfoot>`;
     }
 
@@ -546,9 +649,14 @@
       const mOpts = months.map((m) => ({ value: m, label: F.MESES_CURTOS[Number(m.slice(5)) - 1] }));
       const cOpts = centers.map((c) => ({ value: c.id, label: c.name }));
       const simple = (arr) => arr.map((x) => ({ value: x, label: x }));
+      // Com um centro em foco só as linhas dele aparecem (as demais seguem no rascunho)
+      const visiveis = centro ? rows.filter((r) => r.center === centro) : rows;
+      const vazioMsg = centro
+        ? `Nenhum item de ${esc(nomeCentro(centro))} no rascunho. Adicione itens ou use “Copiar itens” para trazer os de ${esc(nomeCentro(centro))} do ${esc(F.periodLabel(prevQ))}.`
+        : 'Rascunho vazio. Adicione itens ou escolha um trimestre em “Copiar de” como ponto de partida.';
       view.querySelector('#b-table').innerHTML = `
         <thead><tr><th>Mês</th><th>Centro</th><th>Categoria</th><th>Descrição</th><th class="r">Valor (R$)</th><th>Custeio</th><th>Importância</th><th>Obrigatoriedade</th><th><span class="sr-only">Remover</span></th></tr></thead>
-        <tbody>${rows.length ? rows.map((r) => {
+        <tbody>${visiveis.length ? visiveis.map((r) => {
           const known = catByNorm.get(F.norm(r.category));
           return `<tr data-row="${r.id}">
             <td><select class="select sm" data-f="month" aria-label="Mês">${opt(mOpts, r.month, '—')}</select></td>
@@ -561,8 +669,18 @@
             <td><select class="select sm" data-f="obligation" aria-label="Obrigatoriedade">${opt(simple(OBRIGATORIEDADES), r.obligation, '—')}</select></td>
             <td><button class="icon-btn" data-del="${r.id}" aria-label="Remover linha">${I('close')}</button></td>
           </tr>`;
-        }).join('') : `<tr><td colspan="9"><div class="empty">Rascunho vazio. Adicione itens ou copie o ${esc(F.periodLabel(prevQ))} como ponto de partida.</div></td></tr>`}</tbody>`;
+        }).join('') : `<tr><td colspan="9"><div class="empty">${vazioMsg}</div></td></tr>`}</tbody>`;
       updateTotals(view);
+    }
+
+    /** Seletor de centro em foco (com nº de linhas no rascunho) e rótulos dos botões. */
+    function renderCentros(view) {
+      const n = (id) => rows.filter((r) => (id ? r.center === id : true)).length;
+      view.querySelector('#b-centros').innerHTML = [{ id: '', name: 'Todos os centros' }, ...centers].map((c) =>
+        `<button type="button" class="b-centro" data-centro="${c.id}" aria-pressed="${centro === c.id}">${esc(c.name)}<span class="b-n">${n(c.id)}</span></button>`).join('');
+      const alvo = centro ? ` de ${esc(nomeCentro(centro))}` : '';
+      view.querySelector('#b-copy').innerHTML = `${I('copy')} Copiar itens${alvo}`;
+      view.querySelector('#b-clear').innerHTML = `${I('trash')} Limpar${centro ? alvo : ' rascunho'}`;
     }
 
     function updateTotals(view) {
@@ -573,6 +691,7 @@
       btn.disabled = !writable || !rows.length;
       btn.innerHTML = writable ? `Enviar ${valid.length || ''} ${valid.length === 1 ? 'item' : 'itens'} para a planilha <span class="arr">→</span>` : 'Conecte o Apps Script para enviar';
       renderSummary(view);
+      renderCentros(view);
     }
 
     /** Envio em lotes de até 200 itens (limite do Apps Script). */
@@ -633,19 +752,41 @@
       title: 'Construir orçamento', crumbs: [['Gerenciar POT', '#/gerenciar/pot'], ['Construir orçamento']], html, hidePeriod: true,
       mount(view) {
         renderDraft(view);
-        view.querySelector('#bq').addEventListener('change', (e) => { location.hash = `#/gerenciar/construir?q=${e.target.value}`; });
+        view.querySelector('#bq').addEventListener('change', (e) => { location.hash = `#/gerenciar/construir?q=${e.target.value}${centro ? `&c=${centro}` : ''}`; });
+        // Trocar a origem recarrega a tela com ?de=: o resumo passa a comparar com ela
+        view.querySelector('#b-src').addEventListener('change', (e) => {
+          if (e.target.value) location.hash = hashDe({ de: e.target.value });
+        });
+        /** Põe um centro em foco sem recarregar (mantém o foco/rolagem); a URL guarda a escolha. */
+        const focar = (id) => {
+          centro = id;
+          history.replaceState(null, '', hashDe({ c: id }));
+          renderDraft(view);
+        };
+        view.addEventListener('click', (e) => {
+          const b = e.target.closest('[data-centro], [data-ver]');
+          if (b) { const id = b.dataset.centro !== undefined ? b.dataset.centro : b.dataset.ver; focar(centro === id && b.dataset.ver ? '' : id); return; }
+          const cc = e.target.closest('[data-copy-center]');
+          if (cc) copiar(cc.dataset.copyCenter);
+        });
         view.querySelector('#b-add').addEventListener('click', () => {
           const last = rows[rows.length - 1];
-          rows.push(blankRow(q, last ? { month: last.month, center: last.center } : {}));
+          // Em foco num centro, a linha nova já nasce nele
+          rows.push(blankRow(q, last ? { month: last.month, center: centro || last.center } : { center: centro }));
           save(); renderDraft(view);
           const inputs = view.querySelectorAll('#b-table tr[data-row]:last-child [data-f="category"]');
           if (inputs[0]) inputs[0].focus();
         });
-        view.querySelector('#b-copy').addEventListener('click', async () => {
-          const src = F.aggregate(prevQ).items;
-          if (!src.length) { U.toast(`Nenhum item planejado em ${F.periodLabel(prevQ)}.`); return; }
+        /**
+         * Copia para o rascunho os itens do trimestre de origem.
+         * @param {string} [cid] - só os itens deste centro (vazio = todos)
+         */
+        const copiar = async (cid) => {
+          const src = F.aggregate(prevQ).items.filter((i) => !cid || F.catById[i.categoryId].centerId === cid);
+          const de = cid ? ` de ${nomeCentro(cid)}` : '';
+          if (!src.length) { U.toast(`Nenhum item${de} planejado em ${F.periodLabel(prevQ)}.`); return; }
           if (rows.length && !(await U.confirm({
-            title: `Copiar ${src.length} itens do ${F.periodLabel(prevQ)}?`,
+            title: `Copiar ${src.length} itens${de} do ${F.periodLabel(prevQ)}?`,
             message: `Eles serão somados aos ${rows.length} ${rows.length === 1 ? 'item' : 'itens'} que já estão no rascunho. Nada é enviado à planilha agora.`,
             confirmLabel: 'Copiar itens',
           }))) return;
@@ -657,18 +798,24 @@
               planned: String(i.planned), importance: IMPORTANCIAS.includes(i.importance) ? i.importance : '', obligation: OBRIGATORIEDADES.includes(i.obligation) ? i.obligation : '', custeio: i.custeio,
             }));
           });
-          save(); renderDraft(view);
-          U.toast(`${src.length} itens copiados — revise valores e remova o que não se repete.`);
-        });
+          save();
+          // Copiou um centro só: coloca o rascunho em foco nele para revisar
+          if (cid) focar(cid); else renderDraft(view);
+          U.toast(`${src.length} itens${de} copiados — revise valores e remova o que não se repete.`);
+        };
+        view.querySelector('#b-copy').addEventListener('click', () => copiar(centro));
         view.querySelector('#b-clear').addEventListener('click', async () => {
-          if (!rows.length) return;
+          const alvo = centro ? rows.filter((r) => r.center === centro) : rows;
+          if (!alvo.length) return;
+          const de = centro ? ` de ${nomeCentro(centro)}` : '';
           const ok = await U.confirm({
-            title: 'Limpar o rascunho?',
-            message: `Os ${rows.length} ${rows.length === 1 ? 'item' : 'itens'} do rascunho de ${F.periodLabel(q)} serão apagados deste navegador. O que já está na planilha não é afetado.`,
-            confirmLabel: 'Limpar rascunho', danger: true,
+            title: `Limpar o rascunho${de}?`,
+            message: `Os ${alvo.length} ${alvo.length === 1 ? 'item' : 'itens'}${de} do rascunho de ${F.periodLabel(q)} serão apagados deste navegador. O que já está na planilha não é afetado.`,
+            confirmLabel: 'Limpar', danger: true,
           });
           if (!ok) return;
-          rows = []; save(); renderDraft(view);
+          rows = centro ? rows.filter((r) => r.center !== centro) : [];
+          save(); renderDraft(view);
         });
         const table = view.querySelector('#b-table');
         const onEdit = (e) => {
@@ -706,19 +853,64 @@
     const st = window.App.sync.status || {};
     const q = F.D.meta.quality || {};
     const L = F.LIMIARES;
-    const srcRow = (name, state, detail, url) => {
+    /** Selo de situação de uma fonte (ao vivo / cópia local / sem acesso / nova). */
+    const srcBadge = (state) => {
+      if (!state) return '<span class="badge tone-idle">Ainda não lida</span>';
       const tone = state === 'live' ? 'ok' : state === 'cache' ? 'warn' : 'over';
       const label = state === 'live' ? 'Ao vivo' : state === 'cache' ? 'Cópia local' : 'Sem acesso';
-      return `<div class="settings-row"><div><div class="text-cloud">${name}</div><div class="body-sm">${detail}</div></div>
-        <div style="display:flex;gap:8px;align-items:center"><span class="badge tone-${tone}">${label}</span><a class="icon-btn" href="${url}" target="_blank" rel="noopener" aria-label="Abrir ${esc(name)}">${I('external')}</a></div></div>`;
+      return `<span class="badge tone-${tone}">${label}</span>`;
     };
+    /**
+     * Linha editável de um Painel de Bordo (ano + link + aba).
+     * @param {{ano:number, spreadsheetId:string, gid:string}} x - fonte salva (campos vazios = linha nova)
+     * @param {Object} [s] - situação da última leitura (status.indSheets)
+     */
+    const anoRow = (x, s) => `<div class="src-ano" data-ano-row>
+        <label><span class="label">Ano</span><input class="input" name="ano" inputmode="numeric" maxlength="4" value="${esc(x.ano || '')}" placeholder="2027"></label>
+        <label class="src-link"><span class="label">Link da aba Operações</span><input class="input" name="link" value="${x.spreadsheetId ? esc(S.editUrl(x.spreadsheetId, x.gid)) : ''}" placeholder="https://docs.google.com/spreadsheets/d/…/edit#gid=…" autocomplete="off" spellcheck="false"></label>
+        <label class="src-gid"><span class="label">Aba (gid)</span><input class="input" name="gid" inputmode="numeric" value="${esc(x.gid || '')}"></label>
+        <div class="src-ano-status">${srcBadge(s && s.state)}${s && s.state !== 'error' ? `<span class="label">${s.blocks || 0} blocos</span>` : s ? `<span class="label" title="${esc(s.error || '')}">${s.code === 'denied' || s.code === 'network' ? 'Compartilhe por link' : 'Erro na leitura'}</span>` : ''}</div>
+        <button type="button" class="icon-btn" data-del-ano aria-label="Remover Painel de Bordo ${esc(x.ano || '')}">${I('trash')}</button>
+      </div>`;
+    const fontes = S.fontes();
+    const indSt = st.indSheets || [];
     const html = `
-      ${pageHead('Configurações', 'Configurações', 'Conexão com as planilhas, escrita pelo painel e parâmetros dos cálculos.')}
-      <section aria-labelledby="sec-conn">
-        ${sectionHead('Conexão com as planilhas', `<span id="sec-conn">Fontes de dados</span>`, `<button class="btn btn-ghost btn-sm" data-reload>${I('refresh')} Atualizar agora</button>`)}
+      ${pageHead('Configurações', 'Configurações', 'Planilhas conectadas, escrita pelo painel e parâmetros dos cálculos.')}
+      <section aria-labelledby="sec-fontes">
+        ${sectionHead('Planilhas conectadas', `<span id="sec-fontes">Adicionar e atualizar planilhas</span>`,
+          `<button class="btn btn-ghost btn-sm" data-reload>${I('refresh')} Ler de novo</button>`)}
+        <p class="body-sm" style="max-width:760px;margin-bottom:var(--s20)">Cole o link da aba copiado da barra de endereço do Google Sheets — o painel identifica a planilha e a aba (<span class="text-cloud">#gid=</span>) sozinho. As planilhas precisam estar compartilhadas como <span class="text-cloud">Qualquer pessoa com o link — Leitor</span>.</p>
+        <form id="src-form" novalidate>
+          <div class="src-card panel">
+            <div class="src-card-head"><div><span class="label">POT</span><h3 class="h3">Planilha do POT</h3></div>
+              <div class="src-status">${srcBadge(st.pot)}<a class="icon-btn" href="${esc(CFG.pot.url)}" target="_blank" rel="noopener" aria-label="Abrir planilha do POT">${I('external')}</a></div></div>
+            <p class="body-sm">${st.pot === 'live' ? `${q.linhas || 0} linhas lidas · ${F.D.items.length} itens planejados · ${F.D.transactions.length} lançamentos · atualizado ${stamp(st.loadedAt)}` : `Exibindo cópia de ${stamp(st.cachedAt)} · ${esc(st.potError || '')}`}</p>
+            <div class="form-grid src-grid">
+              <label class="full"><span class="label">Link da aba [GERAL]</span><input class="input" name="pot-link" value="${esc(S.editUrl(fontes.pot.spreadsheetId, fontes.pot.gidGeral))}" autocomplete="off" spellcheck="false"></label>
+              <label><span class="label">Aba [GERAL] (gid)</span><input class="input" name="pot-gid" inputmode="numeric" value="${esc(fontes.pot.gidGeral)}"></label>
+              <label><span class="label">Aba [Lista de Categorias] (gid)</span><input class="input" name="pot-cats" inputmode="numeric" value="${esc(fontes.pot.gidCategorias || '')}" placeholder="Opcional"></label>
+            </div>
+          </div>
+
+          <div class="src-card panel">
+            <div class="src-card-head"><div><span class="label">Indicadores</span><h3 class="h3">Painéis de Bordo · um por ano</h3></div>
+              <button type="button" class="btn btn-ghost btn-sm" data-add-ano>${I('plus')} Adicionar ano</button></div>
+            <p class="body-sm">Os indicadores de todos os anos são somados na aba Indicadores: o mesmo indicador continua a série de um ano para o outro. Aba lida: Operações, abaixo de “${esc(CFG.indicadores.marcador)}”.</p>
+            <div class="src-anos" id="src-anos">${fontes.indicadores.slice().sort((a, b) => b.ano - a.ano).map((x) => anoRow(x, indSt.find((s) => s.ano === x.ano))).join('')}</div>
+          </div>
+
+          <p class="body-sm" id="src-msg" role="status" style="margin-top:var(--s12)"></p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:var(--s12);align-items:center">
+            <button type="submit" class="btn btn-primary">Salvar e ler as planilhas <span class="arr">→</span></button>
+            ${S.fontesPersonalizadas() ? '<button type="button" class="btn btn-quiet" id="src-reset">Voltar ao padrão do painel</button>' : ''}
+            <span class="body-sm text-fog">Fica salvo neste navegador. Para valer para todos, atualize também o config.js.</span>
+          </div>
+        </form>
+      </section>
+
+      <section class="section" aria-labelledby="sec-conn">
+        ${sectionHead('Situação', `<span id="sec-conn">Outras fontes</span>`)}
         <div class="settings-list">
-          ${srcRow('Planilha do POT · [GERAL]', st.pot, st.pot === 'live' ? `${q.linhas || 0} linhas lidas · ${F.D.items.length} itens planejados · ${F.D.transactions.length} lançamentos · atualizado ${stamp(st.loadedAt)}` : `Exibindo cópia de ${stamp(st.cachedAt)} · ${esc(st.potError || '')}`, CFG.pot.url)}
-          ${srcRow('Planilha de indicadores · Operações', st.ind, st.ind === 'live' ? `${(window.App.sync.indicators || { blocks: [] }).blocks.length} blocos de indicadores lidos` : st.indCode === 'denied' || st.indCode === 'network' ? 'Compartilhe como “Qualquer pessoa com o link — Leitor” para o painel conseguir ler.' : esc(st.indError || ''), CFG.indicadores.url)}
           <div class="settings-row"><div><div class="text-cloud">Análises da CMP</div><div class="body-sm">${st.analyses === 'sheet' ? 'Lidas e gravadas na aba [Painel - Análises] da planilha do POT' : 'Salvas apenas neste navegador (conecte o Apps Script para compartilhar)'}</div></div><span class="badge tone-${st.analyses === 'sheet' ? 'ok' : 'idle'}">${st.analyses === 'sheet' ? 'Planilha' : 'Local'}</span></div>
           ${q.semCentro || q.ignoradas ? `<div class="settings-row"><div><div class="text-cloud">Qualidade dos dados</div><div class="body-sm">${q.semCentro ? `${q.semCentro} linhas sem centro de custo (aparecem como “Sem centro”). ` : ''}${q.ignoradas ? `${q.ignoradas} linhas sem data válida foram ignoradas.` : ''}</div></div><span class="badge tone-warn">Revisar</span></div>` : ''}
         </div>
@@ -751,6 +943,56 @@
       title: 'Configurações', crumbs: [['Configurações']], html, hidePeriod: true,
       mount(view) {
         view.querySelector('[data-reload]').addEventListener('click', () => window.App.reload(true));
+
+        // --- Planilhas conectadas -------------------------------------
+        const sf = view.querySelector('#src-form');
+        const smsg = view.querySelector('#src-msg');
+        const anos = view.querySelector('#src-anos');
+        // Colar um link com #gid= preenche a aba automaticamente
+        sf.addEventListener('input', (e) => {
+          const el = e.target;
+          if (el.name !== 'pot-link' && el.name !== 'link') return;
+          const lk = S.lerLinkPlanilha(el.value);
+          el.classList.toggle('invalid', !!el.value.trim() && !lk);
+          if (!lk || !lk.gid) return;
+          const alvo = el.name === 'pot-link' ? sf.querySelector('[name="pot-gid"]') : el.closest('[data-ano-row]').querySelector('[name="gid"]');
+          alvo.value = lk.gid;
+        });
+        view.querySelector('[data-add-ano]').addEventListener('click', () => {
+          const usados = [...anos.querySelectorAll('[name="ano"]')].map((i) => Number(i.value)).filter(Boolean);
+          const prox = usados.length ? Math.max(...usados) + 1 : new Date().getFullYear();
+          anos.insertAdjacentHTML('afterbegin', anoRow({ ano: prox, spreadsheetId: '', gid: '' }));
+          anos.querySelector('[name="link"]').focus();
+        });
+        anos.addEventListener('click', (e) => {
+          const d = e.target.closest('[data-del-ano]');
+          if (!d) return;
+          if (anos.querySelectorAll('[data-ano-row]').length === 1) { smsg.innerHTML = '<span class="tone-over">Mantenha pelo menos um Painel de Bordo.</span>'; return; }
+          d.closest('[data-ano-row]').remove();
+        });
+        sf.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const pot = S.lerLinkPlanilha(sf['pot-link'].value);
+          const f = {
+            pot: { spreadsheetId: pot ? pot.spreadsheetId : '', gidGeral: sf['pot-gid'].value.trim(), gidCategorias: sf['pot-cats'].value.trim() },
+            indicadores: [...anos.querySelectorAll('[data-ano-row]')].map((r) => {
+              const lk = S.lerLinkPlanilha(r.querySelector('[name="link"]').value);
+              return { ano: Number(r.querySelector('[name="ano"]').value), spreadsheetId: lk ? lk.spreadsheetId : '', gid: r.querySelector('[name="gid"]').value.trim() };
+            }),
+          };
+          try { S.salvarFontes(f); } catch (ex) { smsg.innerHTML = `<span class="tone-over">${esc(ex.message)}</span>`; return; }
+          smsg.textContent = 'Salvo. Lendo as planilhas…';
+          await window.App.reload(true);
+        });
+        const rs = view.querySelector('#src-reset');
+        if (rs) rs.addEventListener('click', async () => {
+          const ok = await U.confirm({ title: 'Voltar às planilhas padrão?', message: 'As planilhas salvas neste navegador serão trocadas pelas do config.js do painel.', confirmLabel: 'Voltar ao padrão' });
+          if (!ok) return;
+          S.restaurarFontes();
+          await window.App.reload(true);
+        });
+
+        // --- Apps Script ------------------------------------------------
         const fm = view.querySelector('#as-form');
         const msg = view.querySelector('#as-msg');
         fm.addEventListener('submit', async (e) => {

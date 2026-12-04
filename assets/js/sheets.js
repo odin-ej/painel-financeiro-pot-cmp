@@ -18,9 +18,118 @@
   'use strict';
 
   const C = window.PAINEL_CONFIG;
-  const CACHE_KEY = 'potcmp.sheets.cache.v2';
+  // v3: cache guarda uma cópia por planilha de indicadores (um Painel de Bordo por ano)
+  const CACHE_KEY = 'potcmp.sheets.cache.v3';
   const URL_KEY = 'potcmp.appsScriptUrl';
   const TOKEN_KEY = 'potcmp.appsScriptToken';
+  const FONTES_KEY = 'potcmp.fontes.v1';
+
+  /* ------------------------------------------------------------------ */
+  /* Fontes de dados editáveis (Configurações)                           */
+  /* ------------------------------------------------------------------ */
+
+  // IDs de planilha do Google: letras, números, "-" e "_" (≈44 caracteres)
+  const ID_RE = /^[A-Za-z0-9_-]{20,100}$/;
+  const GID_RE = /^\d{1,12}$/;
+
+  /** Fontes padrão, tiradas do config.js (usadas até alguém salvar outras). */
+  const PADRAO = {
+    pot: { spreadsheetId: C.pot.spreadsheetId, gidGeral: C.pot.gidGeral, gidCategorias: C.pot.gidCategorias },
+    indicadores: [{ ano: C.indicadores.ano || new Date().getFullYear(), spreadsheetId: C.indicadores.spreadsheetId, gid: C.indicadores.gid }],
+  };
+
+  /** Link de edição de uma aba. Montado só a partir do ID validado (nunca de texto livre). */
+  function editUrl(id, gid) {
+    return `https://docs.google.com/spreadsheets/d/${id}/edit${gid ? `#gid=${gid}` : ''}`;
+  }
+
+  /**
+   * Extrai ID e aba (gid) de um link do Google Sheets — ou aceita o ID puro.
+   * SEGURANCA: só o ID é aproveitado; o painel nunca acessa a URL colada, então
+   * um link de outro site não vira requisição para outro host.
+   * @param {string} texto - link copiado da barra de endereço ou ID
+   * @returns {{spreadsheetId:string, gid:string|null}|null}
+   * @example lerLinkPlanilha('https://docs.google.com/spreadsheets/d/1abc…/edit#gid=230818536')
+   * // → { spreadsheetId: '1abc…', gid: '230818536' }
+   */
+  function lerLinkPlanilha(texto) {
+    const t = String(texto || '').trim();
+    const m = t.match(/\/spreadsheets\/d\/([A-Za-z0-9_-]+)/);
+    const id = m ? m[1] : t;
+    if (!ID_RE.test(id)) return null;
+    const g = t.match(/[#&?]gid=(\d+)/);
+    return { spreadsheetId: id, gid: g ? g[1] : null };
+  }
+
+  /** Fontes em uso: as salvas neste navegador ou as padrão. */
+  function fontes() {
+    try {
+      const f = JSON.parse(localStorage.getItem(FONTES_KEY) || 'null');
+      if (f && f.pot && Array.isArray(f.indicadores) && f.indicadores.length) return f;
+    } catch (e) { /* armazenamento indisponível: usa o padrão */ }
+    return JSON.parse(JSON.stringify(PADRAO));
+  }
+
+  /**
+   * Valida fontes antes de salvar.
+   * @returns {string[]} mensagens de erro (vazio = ok)
+   */
+  function validarFontes(f) {
+    const e = [];
+    if (!ID_RE.test(f.pot.spreadsheetId || '')) e.push('Link da planilha do POT inválido.');
+    if (!GID_RE.test(f.pot.gidGeral || '')) e.push('Informe a aba [GERAL] do POT (número depois de gid= no link).');
+    if (f.pot.gidCategorias && !GID_RE.test(f.pot.gidCategorias)) e.push('Aba [Lista de Categorias] inválida.');
+    if (!f.indicadores.length) e.push('Adicione pelo menos um Painel de Bordo.');
+    const anos = new Set();
+    f.indicadores.forEach((x, i) => {
+      const n = `Painel de Bordo ${x.ano || `#${i + 1}`}`;
+      if (!(x.ano >= 2000 && x.ano <= 2100)) e.push(`${n}: ano inválido.`);
+      else if (anos.has(x.ano)) e.push(`${n}: ano repetido.`);
+      anos.add(x.ano);
+      if (!ID_RE.test(x.spreadsheetId || '')) e.push(`${n}: link inválido.`);
+      if (!GID_RE.test(x.gid || '')) e.push(`${n}: informe a aba Operações (gid).`);
+    });
+    return e;
+  }
+
+  /**
+   * Aplica as fontes no PAINEL_CONFIG em memória. As telas continuam lendo
+   * C.pot.url / C.indicadores.url, então não precisam conhecer este mecanismo;
+   * C.indicadores.url aponta para o Painel de Bordo mais recente.
+   */
+  function aplicarFontes(f) {
+    Object.assign(C.pot, f.pot, { url: editUrl(f.pot.spreadsheetId, f.pot.gidGeral) });
+    const lista = f.indicadores.slice().sort((a, b) => a.ano - b.ano);
+    const ult = lista[lista.length - 1];
+    C.indicadores.planilhas = lista.map((x) => ({ ...x, url: editUrl(x.spreadsheetId, x.gid) }));
+    Object.assign(C.indicadores, { ano: ult.ano, spreadsheetId: ult.spreadsheetId, gid: ult.gid, url: editUrl(ult.spreadsheetId, ult.gid) });
+  }
+
+  /**
+   * Salva as fontes neste navegador e as aplica.
+   * NOTA: ficam por navegador (como a chave do Apps Script). Para valer para
+   * todos, atualize também o config.js no repositório.
+   * @throws {Error} com as mensagens de validação
+   */
+  function salvarFontes(f) {
+    const erros = validarFontes(f);
+    if (erros.length) throw new Error(erros.join(' '));
+    try { localStorage.setItem(FONTES_KEY, JSON.stringify(f)); } catch (e) { throw new Error('Não foi possível salvar neste navegador (modo privado?).'); }
+    aplicarFontes(f);
+  }
+
+  /** Volta às planilhas do config.js. */
+  function restaurarFontes() {
+    try { localStorage.removeItem(FONTES_KEY); } catch (e) { /* ignora */ }
+    aplicarFontes(fontes());
+  }
+
+  /** As fontes salvas diferem do padrão do config.js? */
+  function fontesPersonalizadas() {
+    try { return !!localStorage.getItem(FONTES_KEY); } catch (e) { return false; }
+  }
+
+  aplicarFontes(fontes());
 
   const MESES = ['janeiro', 'fevereiro', 'marco', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 
@@ -253,9 +362,10 @@
    *
    * @param {string} text - CSV da aba
    * @param {string} marcador - texto a partir do qual ler ("Outros Indicadores")
+   * @param {number} [anoPadrao] - ano do Painel de Bordo, para cabeçalhos "Jan", "Fev" sem ano
    * @returns {{blocks:Array, entradas:Object}} blocos e a série "Entradas totais" (usada na CMP)
    */
-  function parseIndicators(text, marcador) {
+  function parseIndicators(text, marcador, anoPadrao) {
     const rows = parseCSV(text);
     let start = rows.findIndex((r) => r.some((c) => norm(c).includes(norm(marcador))));
     if (start < 0) start = 0;
@@ -274,7 +384,7 @@
       const months = [];
       // Cabeçalho sem ano: usa o ano escrito na linha do título (ex.: "2026") ou o ano corrente
       const yearCell = trow.map((c) => c.trim()).find((c) => /^20\d\d$/.test(c));
-      const year = yearCell ? Number(yearCell) : new Date().getFullYear();
+      const year = yearCell ? Number(yearCell) : anoPadrao || new Date().getFullYear();
       mrow.forEach((c, col) => { const k = monthKey(c, year); if (k) months.push({ col, ym: k }); });
       const firstCol = months[0].col;
       const totalCol = mrow.findIndex((c) => norm(c) === 'total');
@@ -353,6 +463,47 @@
     cuts.forEach((c) => { parts.push({ title: rows[c].label, rows: rows.slice(from, c + 1) }); from = c + 1; });
     if (from < rows.length) parts[parts.length - 1].rows.push(...rows.slice(from));
     return parts;
+  }
+
+  /**
+   * Junta os indicadores de vários Painéis de Bordo (um por ano) numa série só.
+   *
+   * O mesmo indicador (mesmo título) em anos diferentes vira um bloco com os
+   * meses de todos os anos; linhas são casadas pelo rótulo. Se dois painéis
+   * tiverem o mesmo mês, vale o do painel de ano mais recente (vem depois na
+   * lista, que chega ordenada por ano). A meta é a do painel mais recente.
+   *
+   * @param {Array<{blocks:Array, entradas:Object}>} partes - em ordem crescente de ano
+   * @returns {{blocks:Array, entradas:Object}}
+   */
+  function mergeIndicators(partes) {
+    const porTitulo = new Map();
+    const entradas = {};
+    partes.forEach((parte) => {
+      Object.assign(entradas, parte.entradas);
+      parte.blocks.forEach((b) => {
+        const k = norm(b.title);
+        const cur = porTitulo.get(k);
+        if (!cur) { porTitulo.set(k, { ...b, rows: b.rows.map((r) => ({ ...r })) }); return; }
+        const months = [...new Set([...cur.months, ...b.months])].sort();
+        const valor = (blk, r, m) => { const i = blk.months.indexOf(m); return r && i >= 0 ? r.values[i] : null; };
+        const labels = [...new Set([...cur.rows.map((r) => r.label), ...b.rows.map((r) => r.label)])];
+        // Calcula as linhas ANTES de trocar cur.months (valor() usa os meses antigos)
+        cur.rows = labels.map((lb) => {
+          const velho = cur.rows.find((r) => r.label === lb);
+          const novo = b.rows.find((r) => r.label === lb);
+          return {
+            ...(velho || novo),
+            values: months.map((m) => { const v = valor(b, novo, m); return v !== null && v !== undefined ? v : valor(cur, velho, m); }),
+            total: (novo || velho).total, meta: (novo && novo.meta) || (velho && velho.meta) || '', progress: (novo && novo.progress) || (velho && velho.progress) || '',
+          };
+        });
+        cur.months = months;
+        cur.meta = b.meta || cur.meta;
+        cur.progress = b.progress || cur.progress;
+      });
+    });
+    return { blocks: [...porTitulo.values()], entradas };
   }
 
   /* ------------------------------------------------------------------ */
@@ -446,36 +597,66 @@
    * @throws {Error} se o POT não puder ser lido e não houver cache
    */
   async function load() {
-    const [geral, cats, ind] = await Promise.allSettled([
+    const planilhas = C.indicadores.planilhas; // uma por ano, em ordem crescente (aplicarFontes)
+    const [geral, cats, ...inds] = await Promise.allSettled([
       fetchCSV(C.pot.spreadsheetId, C.pot.gidGeral),
-      fetchCSV(C.pot.spreadsheetId, C.pot.gidCategorias),
-      fetchCSV(C.indicadores.spreadsheetId, C.indicadores.gid),
+      C.pot.gidCategorias ? fetchCSV(C.pot.spreadsheetId, C.pot.gidCategorias) : Promise.reject(new Error('sem aba de categorias')),
+      ...planilhas.map((x) => fetchCSV(x.spreadsheetId, x.gid)),
     ]);
     const cache = readCache() || {};
+    // Cache de POT e categorias só vale para a mesma planilha (trocar o link não mostra dados antigos)
+    const mesmaPot = cache.potId === `${C.pot.spreadsheetId}:${C.pot.gidGeral}`;
     const now = new Date().toISOString();
     const status = { loadedAt: now };
 
-    let geralText, catsText, indText;
+    let geralText;
     if (geral.status === 'fulfilled') { geralText = geral.value; status.pot = 'live'; }
-    else if (cache.geral) { geralText = cache.geral; status.pot = 'cache'; status.potError = geral.reason.message; status.cachedAt = cache.geralAt; }
+    else if (mesmaPot && cache.geral) { geralText = cache.geral; status.pot = 'cache'; status.potError = geral.reason.message; status.cachedAt = cache.geralAt; }
     else { const e = new Error(geral.reason.message); e.code = geral.reason.code; throw e; }
-    catsText = cats.status === 'fulfilled' ? cats.value : cache.cats || null;
-    if (ind.status === 'fulfilled') { indText = ind.value; status.ind = 'live'; }
-    else if (cache.ind) { indText = cache.ind; status.ind = 'cache'; status.indError = ind.reason.message; status.indCode = ind.reason.code; status.indCachedAt = cache.indAt; }
-    else { status.ind = 'error'; status.indError = ind.reason.message; status.indCode = ind.reason.code; }
+    const catsText = cats.status === 'fulfilled' ? cats.value : (mesmaPot && cache.cats) || null;
+
+    // Cada Painel de Bordo falha sozinho: os outros anos continuam aparecendo
+    const indCache = cache.ind || {};
+    const novoIndCache = {};
+    status.indSheets = planilhas.map((x, i) => {
+      const k = `${x.spreadsheetId}:${x.gid}`;
+      const r = inds[i];
+      if (r.status === 'fulfilled') { novoIndCache[k] = { text: r.value, at: now }; return { ano: x.ano, url: x.url, state: 'live', text: r.value }; }
+      if (indCache[k]) { novoIndCache[k] = indCache[k]; return { ano: x.ano, url: x.url, state: 'cache', text: indCache[k].text, at: indCache[k].at, error: r.reason.message, code: r.reason.code }; }
+      return { ano: x.ano, url: x.url, state: 'error', text: null, error: r.reason.message, code: r.reason.code };
+    });
+    const comDados = status.indSheets.filter((s) => s.text);
+    status.ind = !comDados.length ? 'error' : status.indSheets.every((s) => s.state === 'live') ? 'live' : 'cache';
+    const falha = status.indSheets.find((s) => s.state !== 'live');
+    if (falha) { status.indError = `${falha.ano}: ${falha.error}`; status.indCode = falha.code; status.indCachedAt = falha.at; }
 
     writeCache({
+      potId: `${C.pot.spreadsheetId}:${C.pot.gidGeral}`,
       geral: geralText, geralAt: status.pot === 'live' ? now : cache.geralAt,
-      cats: catsText, ind: indText || null, indAt: status.ind === 'live' ? now : cache.indAt,
+      cats: catsText, ind: novoIndCache,
     });
 
     const data = buildPot(geralText, catsText);
     let indicators = null;
-    if (indText) {
-      indicators = parseIndicators(indText, C.indicadores.marcador);
+    if (comDados.length) {
+      indicators = mergeIndicators(status.indSheets.filter((s) => s.text).map((s) => {
+        const parte = parseIndicators(s.text, C.indicadores.marcador, s.ano);
+        s.blocks = parte.blocks.length;
+        return parte;
+      }));
+      // O texto bruto não precisa ficar no status (que vai para as telas)
+      status.indSheets.forEach((s) => { delete s.text; });
       const hide = (C.indicadores.ocultar || []).map(norm);
       indicators.blocks = indicators.blocks.filter((b) => !hide.includes(norm(b.title)));
       indicators.blocks.forEach(derivePct);
+      // Marca os blocos exibidos só pelo resultado e anexa a regra de acumulado
+      // (config.indicadores.soResultado / .acumulado), casando pelo título normalizado.
+      const soRes = (C.indicadores.soResultado || []).map(norm);
+      const acum = Object.fromEntries(Object.entries(C.indicadores.acumulado || {}).map(([t, r]) => [norm(t), r]));
+      indicators.blocks.forEach((b) => {
+        b.soResultado = soRes.includes(norm(b.title));
+        b.acumulado = acum[norm(b.title)] || null;
+      });
       // Organiza por tema (config.grupos): define b.theme e ordena grupo → item.
       // Blocos fora das listas mantêm a ordem da planilha, no grupo "Outros".
       const grupos = C.indicadores.grupos || [];
@@ -495,9 +676,13 @@
     const analyses = await fetchAnalyses();
     if (analyses) data.analyses = analyses;
     status.analyses = analyses ? 'sheet' : 'local';
-    status.signature = `${geralText.length}:${(indText || '').length}:${geralText.slice(-200)}`;
+    const indLen = Object.values(novoIndCache).reduce((s, x) => s + x.text.length, 0);
+    status.signature = `${C.pot.spreadsheetId}:${geralText.length}:${indLen}:${planilhas.length}:${geralText.slice(-200)}`;
     return { data, indicators, status };
   }
 
-  window.Sheets = { load, post, parseCSV, num, parseIndicators, buildPot, scriptUrl, setScriptUrl, token, setToken, canWrite, norm, slug };
+  window.Sheets = {
+    load, post, parseCSV, num, parseIndicators, mergeIndicators, buildPot, scriptUrl, setScriptUrl, token, setToken, canWrite, norm, slug,
+    fontes, salvarFontes, restaurarFontes, fontesPersonalizadas, lerLinkPlanilha, editUrl,
+  };
 })();
